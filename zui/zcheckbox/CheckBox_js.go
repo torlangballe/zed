@@ -45,6 +45,8 @@ func New(on zbool.BoolInd) *CheckBox {
 
 func (v *CheckBox) SetRect(rect zgeo.Rect) {
 	rect.Pos.Y -= 1 // 3
+	rect.Size.W--
+	rect.Size.H--
 	v.NativeView.SetRect(rect)
 }
 

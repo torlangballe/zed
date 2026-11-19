@@ -3,7 +3,12 @@
 package zfields
 
 import (
+	"context"
+	"reflect"
+	"strings"
+
 	"github.com/torlangballe/zed/zui/ztext"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zgeo"
 )
@@ -85,4 +90,48 @@ func setupWidgeter(f *Field) {
 			sw.SetupField(f)
 		}
 	}
+}
+
+func AddPlatonicFieldSearchItem(ctx context.Context, parent *zuiparts.SearchItem, searchText string, finfo FieldInfo) {
+	ptype := zuiparts.EditableField
+	if finfo.Field.IsStatic() {
+		ptype = zuiparts.NormalField
+	}
+	var desc string
+	if finfo.Field.Tooltip != "" && !strings.HasPrefix(finfo.Field.Tooltip, ".") {
+		desc = finfo.Field.Tooltip
+	} else {
+		desc = finfo.Field.Description
+	}
+	title := finfo.Field.TitleOrName()
+	parent.AddChild(searchText, ptype, title, finfo.Field.FieldName, "", finfo.StructField.Type, desc)
+}
+
+func AddSearchItemSForInfoWithValue(ctx context.Context, structure any, params FieldParameters, fields []Field, parent *zuiparts.SearchItem, searchText string) {
+	ForEachField(structure, params, fields, func(each FieldInfo) bool {
+		if each.Field.HasFlag(FlagIsNotGUISearchable) {
+			return true
+		}
+		labelTitle := each.Field.TitleOrName()
+		ptype := zuiparts.NormalField
+		if each.Field.IsStatic() {
+			ptype = zuiparts.EditableField
+		}
+		var text string
+		uis, stringer := each.ReflectValue.Interface().(UIStringer)
+		if stringer {
+			text = uis.ZUIString(false)
+		} else if each.ReflectValue.Kind() == reflect.Slice {
+			// TODO: do it!
+		} else if each.ReflectValue.Kind() == reflect.Struct {
+			si := parent.MakeChild(searchText, ptype, labelTitle, each.Field.FieldName, "", each.ReflectValue.Type(), "", false)
+			AddSearchItemSForInfoWithValue(ctx, each.ReflectValue.Interface(), params, nil, si, searchText)
+			parent.AddIfMatch(si)
+			return true
+		} else {
+			text = each.ReflectValue.String()
+		}
+		parent.AddChild(searchText, zuiparts.NormalField, "!"+labelTitle, each.Field.FieldName, text, each.ReflectValue.Type(), "")
+		return true
+	})
 }

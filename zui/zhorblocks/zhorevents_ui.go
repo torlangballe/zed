@@ -50,8 +50,8 @@ type HorEventsView struct {
 	OddLaneColor              zgeo.Color
 	GetEventViewsFunc         func(blockIndex int, isNewBlockView bool, got func(childView zview.View, x int, cellBox zgeo.Size, laneID, rowType int64, blockDone bool) bool)
 	MakeRowBackgroundViewFunc func(blockIndex int, laneID int64, row *Row, size zgeo.Size) *zcontainer.ContainerView
-	MakeLaneActionIconFunc    func(laneID int64) *zimageview.ImageView
-	MakeLaneRowActionIconFunc func(laneID int64, rowID int64) *zimageview.ImageView
+	MakeLaneActionIconFunc    func(laneID int64) *zimageview.XImageView
+	MakeLaneRowActionIconFunc func(laneID int64, rowID int64) *zimageview.XImageView
 	LockChildViewFunc         func(child zview.View)
 
 	nowLine          *zcustom.CustomView
@@ -977,8 +977,8 @@ func (v *HorEventsView) createLanes() {
 			icon.SetInteractive(true)
 			zslices.Add(&v.lanes[i].overlayViews, icon.View)
 			iconPos := titlePos //.PlusX(-2)
-			iconPos.X -= icon.FitSize().W
-			titleSize.W += icon.FitSize().W + 8
+			iconPos.X -= icon.MinSize().W
+			titleSize.W += icon.MinSize().W + 8
 			v.horInfinite.VertOverlay.Add(icon, zgeo.TopLeft, iconPos.Size()).Free = true
 		}
 		// zlog.Info("SetLaneY:", lane.Name, lane.ID, y, len(lane.Rows))

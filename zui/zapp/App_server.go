@@ -76,6 +76,21 @@ func Init(executor znamedfuncs.Executioner) {
 	AllWebFS.InsertFirst(os.DirFS(beforeWWW), "disk.www") // we insert the disk system first, so we can override embeded
 }
 
+// AddEmbeddedWWW adds an app's embedded www folder to AllWebFS, to serve it from the binary.
+// You can for example embed the wasm binary directly into the the exectuable.
+// Usage: Something like this in your app's main package:
+// //go:embed www
+// var embedWWWFS embed.FS
+// func init() {
+// 	 zapp.AddEmbeddedWWW(embedWWWFS, "myapp.www")
+// }
+
+func AddEmbeddedWWW(wwwFS embed.FS, name string) {
+	dir, err := wwwFS.ReadDir(".")
+	zlog.Assert(len(dir) > 0 && err == nil, err)
+	AllWebFS.Add(wwwFS, name)
+}
+
 func canBrotly(req *http.Request) bool {
 	if CanBrotlyFunc != nil && !CanBrotlyFunc(req) {
 		return false

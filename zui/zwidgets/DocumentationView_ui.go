@@ -3,22 +3,22 @@
 package zwidgets
 
 import (
-	"fmt"
-	"path"
+	"context"
+	"reflect"
 	"strings"
 
 	"github.com/torlangballe/zed/zui"
+	"github.com/torlangballe/zed/zui/zapp"
 	"github.com/torlangballe/zed/zui/zcontainer"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zweb"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
-	"github.com/torlangballe/zed/zutil/zhttp"
-	"github.com/torlangballe/zed/zutil/zlog"
+	"github.com/torlangballe/zed/zutil/zmarkdown"
 	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
@@ -33,19 +33,18 @@ type DocumentationIconView struct {
 }
 
 var (
-	DocumentationPathPrefix       = "doc/"
 	DocumentationDefaultIconColor = zstyle.GrayCur(0.9, 0.5)
 	DocumentationViewDefaultModal = false
 	DocumentationShowInBrowser    bool
 	DocumentationCookieMap        map[string]string
-	cachedSearchableItems         = map[string][]zdocs.SearchableItem{}
 )
 
 func DocumentationIconViewNew(docPath string) *DocumentationIconView {
 	v := &DocumentationIconView{}
-	v.XImageView.Init(v, "documentation:"+docPath, "images/zcore/docs-icon.png", zgeo.SizeBoth(20))
+	v.XImageView.Init(v, "doc", "images/zcore/docs-icon.png", zgeo.SizeBoth(20))
 	v.SetColor(DocumentationDefaultIconColor())
 	v.Modal = DocumentationViewDefaultModal
+	v.SetSearchable(true)
 	v.docPath = docPath
 	v.SetPressedHandler("", zkeyboard.ModifierNone, func() {
 		// editor := CodeEditorViewNew("editor")
@@ -120,29 +119,8 @@ func DocumentationViewNew(minSize zgeo.Size) *DocumentationView {
 
 // }
 
-func makeURL(docPath string, rawMarkdown bool) string {
-	if !zhttp.StringStartsWithHTTPX(docPath) {
-		docPath = DocumentationPathPrefix + docPath
-	}
-	if path.Ext(docPath) == "" {
-		docPath = docPath + ".md"
-	}
-	args := map[string]string{}
-	if zui.DebugOwnerMode {
-		args["zdev"] = "1"
-	}
-	if rawMarkdown {
-		args["raw"] = "1"
-	}
-	if zstyle.Dark {
-		args["dark"] = "1"
-	}
-	surl, _ := zhttp.MakeURLWithArgs(docPath, args)
-	return surl
-}
-
 func DocumentationViewPresent(path string, modal bool) error {
-	path = makeURL(path, false)
+	path = zapp.MakeMarkdownURL(path, false)
 	if DocumentationShowInBrowser {
 		opts := zwindow.Options{
 			URL: path,
@@ -181,60 +159,20 @@ func DocumentationViewPresent(path string, modal bool) error {
 	return nil
 }
 
-func addItem(currentPath []zdocs.PathPart, title string, items *[]zdocs.SearchableItem, start *int, lines *[]string) {
-	if len(*lines) == 0 {
+func (v *DocumentationIconView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
 		return
 	}
-	var text string
-	for _, l := range *lines {
-		text += l + "\n"
-	}
-	end := *start + len(text)
-	pathStub := fmt.Sprintf("%d-%d", *start, end)
-	si := zdocs.MakeSearchableItem(currentPath, zdocs.InlineDocumentation, title, pathStub, text)
-	*items = append(*items, si)
-	*lines = []string{}
-	*start = end
-}
-
-func (v *DocumentationIconView) getMarkdownAsSearchableItems(currentPath []zdocs.PathPart) {
-	params := zhttp.MakeParameters()
-	surl := makeURL(v.docPath, true)
-	var text string
-	_, err := zhttp.Get(surl, params, &text)
-	if zlog.OnError(err, surl, currentPath) {
-		return
-	}
-	docPath := zdocs.AddedPath(currentPath, zdocs.StaticField, "Docs", "Docs")
-	var lines []string
-	var items []zdocs.SearchableItem
-	var start int
-	var title string
-	zstr.RangeStringLines(text, false, func(sline string) bool {
-		var rest string
-		pre := zstr.HeadUntilWithRest(sline, " ", &rest)
-		count := strings.Count(pre, "#")
-		if count > 0 && count == len(pre) { // it's all ## to start
-			if title != "" {
-				addItem(docPath, title, &items, &start, &lines)
-			}
-			title = rest
-		} else {
-			lines = append(lines, sline)
+	si := parent.MakeChild(searchText, zuiparts.NormalField, "doc", v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip(), !recursive)
+	for _, kv := range zapp.CachedHeadingPartsForDoc[v.docPath+".md"] {
+		header := kv.Key
+		if header == "" {
+			header = "prelude"
 		}
-		return true
-	})
-	addItem(docPath, title, &items, &start, &lines)
-	cachedSearchableItems[v.docPath] = items
-	// zlog.Info("DocumentationIconView.getMarkdownAsSearchableItems", v.docPath, len(items))
-}
-
-func (v *DocumentationIconView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	// zlog.Info("DocumentationIconView.GetSearchableItems", v.docPath, len(cachedSearchableItems))
-	items, got := cachedSearchableItems[v.docPath]
-	if got {
-		return items
+		crumb := zmarkdown.HeaderToAnchorID(header)
+		si.AddChild(searchText, zuiparts.Documentation, header, crumb, kv.Value, reflect.TypeOf(kv), "")
 	}
-	go v.getMarkdownAsSearchableItems(currentPath)
-	return nil // parts
+	// zlog.Info("Doc.AddSearch:", v.docPath, got)
+	parent.AddIfMatch(si)
+
 }

@@ -183,6 +183,11 @@ type ValueHandlers struct {
 	handlers map[string]func(edited bool)
 }
 
+type SubPartOwner interface {
+	SetSubPart(any)
+	GetSubPart() any
+}
+
 func (vh *ValueHandlers) Add(id string, f func(edited bool)) {
 	if f == nil {
 		delete(vh.handlers, id)

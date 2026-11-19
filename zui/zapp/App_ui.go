@@ -3,16 +3,22 @@
 package zapp
 
 import (
+	"path"
+	"strings"
 	"time"
 
+	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/xrpc"
 	"github.com/torlangballe/zed/zutil/zgeo"
+	"github.com/torlangballe/zed/zutil/zhttp"
 	"github.com/torlangballe/zed/zutil/zkeyvalue"
 	"github.com/torlangballe/zed/zutil/zlocale"
 	"github.com/torlangballe/zed/zutil/zlog"
+	"github.com/torlangballe/zed/zutil/zmarkdown"
+	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztime"
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
@@ -23,8 +29,9 @@ type nativeApp struct {
 const offsetKey = "zui.ServerTimeOffset"
 
 var (
-	ServerTimeDifference time.Duration
-	getTimeCount         int
+	ServerTimeDifference    time.Duration
+	DocumentationPathPrefix = "doc/"
+	getTimeCount            int
 )
 
 func NewCurrentTimeLabel() *zlabel.Label {
@@ -114,4 +121,84 @@ func toggleTimeZoneMode(label *zlabel.Label) {
 	zlog.Info("toggleTimeZoneMode:", zlocale.IsDisplayServerTime != nil)
 	zlocale.IsDisplayServerTime.Set(!zlocale.IsDisplayServerTime.Get(), false)
 	zwindow.GetMain().Reload()
+}
+
+// Docs:
+
+type DocText []zstr.KeyValue
+
+var CachedHeadingPartsForDoc = map[string]DocText{} // map of doc-name : []Heading:Text
+
+func CacheMarkdownFilesForSearch() {
+	zlog.Info("CacheMarkdownFilesForSearch")
+	for _, fname := range MarkdownFileNames {
+		setMarkdownAsCachedSearchableItems(fname)
+	}
+}
+
+func setMarkdownAsCachedSearchableItems(docPath string) {
+	params := zhttp.MakeParameters()
+	surl := MakeMarkdownURL(docPath, true)
+	var text string
+	_, err := zhttp.Get(surl, params, &text)
+	if zlog.OnError(err, surl) {
+		return
+	}
+	// Split text into sections of a heading line (# to ######) and the text after it until the next heading.
+	// Each section is added as Key: the heading without #'s, Value: the text after it, both converted to plain text.
+	// Text before the first heading has an empty Key. Lines in ``` or ~~~ fenced code blocks are never headings.
+	var st DocText
+	var header string
+	var pos, textStart int
+	var inCode bool
+	addSection := func(end int) {
+		section := zmarkdown.ToPlainText(text[textStart:end])
+		if header == "" && section == "" {
+			return
+		}
+		st = append(st, zstr.KeyValue{Key: header, Value: section})
+	}
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		lineStart := pos
+		pos += len(line)
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inCode = !inCode
+			continue
+		}
+		if inCode {
+			continue
+		}
+		title := strings.TrimLeft(line, "#")
+		hashes := len(line) - len(title)
+		if hashes == 0 || hashes > 6 || (title != "" && !strings.ContainsRune(" \t\r\n", rune(title[0]))) {
+			continue // not a heading, e.g. #tag
+		}
+		addSection(lineStart)
+		header = zmarkdown.ToPlainText(strings.TrimSpace(strings.TrimRight(strings.TrimSpace(title), "#")))
+		textStart = pos
+	}
+	addSection(len(text))
+	CachedHeadingPartsForDoc[docPath] = st
+}
+
+func MakeMarkdownURL(docPath string, rawMarkdown bool) string {
+	if !zhttp.StringStartsWithHTTPX(docPath) {
+		docPath = DocumentationPathPrefix + docPath
+	}
+	if path.Ext(docPath) == "" {
+		docPath = docPath + ".md"
+	}
+	args := map[string]string{}
+	if zui.DebugOwnerMode {
+		args["zdev"] = "1"
+	}
+	if rawMarkdown {
+		args["raw"] = "1"
+	}
+	if zstyle.Dark {
+		args["dark"] = "1"
+	}
+	surl, _ := zhttp.MakeURLWithArgs(docPath, args)
+	return surl
 }

@@ -64,12 +64,21 @@ func (label *Label) SetURL(surl string, newWindow bool) {
 	label.JSSet("rel", "")
 }
 
+
 func (v *Label) SetText(text string) {
 	if v.Text() == text {
 		return
 	}
 	v.text = text
 	v.NativeView.SetInnerText(text)
+	setPadding(v)
+}
+
+// SetStyledText sets html as the label's content, so tags like <b>, <i>, <u>, <s> and <code> style the text.
+// Only use it with trusted html, or escape any text that isn't. Text() returns the text without the tags.
+func (v *Label) SetStyledText(html string) {
+	v.JSSet("innerHTML", html)
+	v.text = v.JSGet("innerText").String()
 	setPadding(v)
 }
 

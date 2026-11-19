@@ -3,6 +3,7 @@
 package zslicegrid
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/torlangballe/zed/zui/zheader"
 	"github.com/torlangballe/zed/zui/zmenu"
 	"github.com/torlangballe/zed/zui/zshape"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zbool"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -558,4 +560,31 @@ func (v *TableView[S]) HandleLockPressedWithZField(fieldName string) {
 	if v.AfterLockPressedFunc != nil {
 		v.AfterLockPressedFunc(fieldName, true)
 	}
+}
+
+func (v *TableView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
+	}
+	si := v.SliceGridView.AddSearchItemsWithoutFinalAdd(ctx, parent, searchText, recursive)
+	if !recursive { // MakeChild already added si to parent
+		return
+	}
+	if v.Options&RowsGUISearchable == 0 {
+		parent.AddIfMatch(si)
+		return
+	}
+	ri := si.MakeChild(searchText, zuiparts.NormalField, "rows", v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
+	for i, s := range *v.slicePtr {
+		nstr := fmt.Sprint(i + 1)
+		id := GetIDForItem(&s)
+		ni := ri.MakeChild(searchText, zuiparts.NormalField, nstr, id, "", reflect.TypeOf(s), "", !recursive)
+		zfields.AddSearchItemSForInfoWithValue(ctx, s, v.FieldViewParameters.FieldParameters, v.fields, ni, searchText)
+		ri.AddIfMatch(ni)
+	}
+	if len(ri.Children) > 4 {
+		ri.CollapseChildrenWithIdenticalFragments(8)
+	}
+	si.AddIfMatch(ri)
+	parent.AddIfMatch(si)
 }

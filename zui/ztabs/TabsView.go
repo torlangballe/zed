@@ -3,14 +3,17 @@
 package ztabs
 
 import (
+	"context"
+	"reflect"
+
 	"github.com/torlangballe/zed/zui/zcanvas"
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zcursor"
 	"github.com/torlangballe/zed/zui/zcustom"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zshape"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zkeyvalue"
@@ -360,41 +363,58 @@ func (v *TabsView) SetButtonAlignment(id string, a zgeo.Alignment) {
 	cell.Alignment = a
 }
 
-func (v *TabsView) OpenGUIFromPathParts(parts []zdocs.PathPart) bool {
-	tabID := parts[0].PathStub
-	handled := v.SelectItem(tabID, nil)
-	if handled {
-		if len(parts) > 1 {
-			zlog.Assert(v.currentChild != nil)
-			o, _ := v.currentChild.(zdocs.GUIPartOpener)
-			o.OpenGUIFromPathParts(parts[1:])
-		}
-	}
-	return handled
+func (v *TabsView) OpenGUIFromPath(path string) bool {
+	// tabID := parts[0].PathStub
+	// handled := v.SelectItem(tabID, nil)
+	// if handled {
+	// 	if len(parts) > 1 {
+	// 		zlog.Assert(v.currentChild != nil)
+	// 		o, _ := v.currentChild.(zuiparts.GUIPartOpener)
+	// 		o.OpenGUIFromPathParts(parts[1:])
+	// 	}
+	// }
+	// return handled
+	return false
 }
 
-func (v *TabsView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var got []zdocs.SearchableItem
-	tabPath := zdocs.AddedPath(currentPath, zdocs.StaticField, v.ObjectName(), v.ObjectName())
+func (v *TabsView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
+	}
+	si := parent.MakeChild(searchText, zuiparts.NormalField, "tabs", "tabs", "", reflect.TypeOf(v), "", !recursive)
+	if !recursive {
+		return
+	}
 	for _, item := range v.items {
-		view := item.create(item.id, Create)
-		if view.Native().IsSearchable() {
-			r, _ := view.(zview.ReadyToShowType)
-			if r != nil {
-				r.ReadyToShow(true)
-				r.ReadyToShow(false)
-			}
-			itemPath := zdocs.AddedPath(tabPath, zdocs.PressField, item.title, item.id)
-			sig, _ := view.(zdocs.SearchableItemsGetter)
-			if sig != nil {
-				add := sig.GetSearchableItems(itemPath)
-				got = append(got, add...)
-			}
+		if ctx.Err() != nil {
+			return
 		}
-		view.Native().PerformAddRemoveFuncs(false)
-		if item.id != v.CurrentID {
-			item.create(item.id, Delete)
+		view := item.View()
+		if view == nil || !view.Native().IsSearchable() {
+			continue
+		}
+		r, _ := view.(zview.ReadyToShowType)
+		if r != nil {
+			r.ReadyToShow(true)
+			r.ReadyToShow(false)
+		}
+		adder, _ := view.(zuiparts.SearchItemsAdder)
+		if adder != nil {
+			ci := parent.MakeChild(searchText, zuiparts.NormalField, item.id, item.title, item.title, reflect.TypeOf(item), "", !recursive)
+			adder.AddSearchItems(ctx, ci, searchText, recursive)
+			si.AddIfMatch(ci)
+		}
+		if item.id != v.CurrentID && item.create != nil {
+			view.Native().PerformAddRemoveFuncs(false)
+			item.create(item.id, Delete) // delete created item
 		}
 	}
-	return got
+	parent.AddIfMatch(si)
+}
+
+func (i *Item) View() zview.View {
+	if i.create != nil {
+		return i.create(i.id, Create)
+	}
+	return i.view
 }

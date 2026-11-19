@@ -3,12 +3,14 @@
 package zimageview
 
 import (
+	"context"
 	"fmt"
 	"syscall/js"
 
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zgeo"
 )
@@ -17,6 +19,7 @@ import (
 
 type XImageView struct {
 	zcontainer.StackView
+	SubPart       any // points to a MenuedOwner if any
 	minSize       zgeo.Size
 	alignment     zgeo.Alignment
 	currentPath   string
@@ -39,6 +42,7 @@ func (v *XImageView) Init(view zview.View, name string, imagePath string, fitSiz
 	v.StackView.Init(view, false, name+"#type:img")
 	v.minSize = fitSize
 	v.SetJSStyle("object-fit", "contain")
+	v.SetSearchable(false)
 	v.SetCanTabFocus(false)
 	v.alignment = zgeo.Center | zgeo.Proportional
 	v.SetListenerJSFunc("error:zinit", func(this js.Value, args []js.Value) any {
@@ -126,4 +130,19 @@ func (v *XImageView) GetImage() *zimage.Image {
 func (v *XImageView) SetStroke(width float64, c zgeo.Color, inset bool) {
 	v.SetNativePadding(zgeo.RectFromMarginSize(zgeo.SizeBoth(width)))
 	v.NativeView.SetStroke(width, c, inset)
+}
+
+func (v *XImageView) SetSubPart(sp any) {
+	v.SubPart = sp
+}
+
+func (v *XImageView) GetSubPart() any {
+	return v.SubPart
+}
+
+func (v *XImageView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
+	}
+	zuiparts.AddSearchItemsIfAny(ctx, v.SubPart, parent, searchText, recursive)
 }

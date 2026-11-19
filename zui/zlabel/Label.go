@@ -3,14 +3,16 @@
 package zlabel
 
 import (
+	"context"
+	"reflect"
 	"strings"
 
 	"github.com/torlangballe/zed/zui/zclipboard"
 	"github.com/torlangballe/zed/zui/zcursor"
 	"github.com/torlangballe/zed/zui/zcustom"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zfloat"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -34,7 +36,6 @@ type Label struct {
 	longPressed       func()
 
 	Columns                      int
-	IsDocSearchable              bool // If IsDocSearchable, it is part of what is found when searching GUI for documentation, sp typically a title and not just data
 	KeyboardShortcut             zkeyboard.ShortCut
 	pressWithModifierToClipboard zkeyboard.Modifier
 }
@@ -67,14 +68,11 @@ func (v *Label) MakeZAppLink(path string) {
 	v.SetCursor(zcursor.Pointer)
 	ztextinfo.SetTextDecoration(&v.NativeView, ztextinfo.DecorationUnderlined)
 	v.SetPressedHandler("zapp-link", 0, func() {
-		var parts []zdocs.PathPart
-		for _, stub := range strings.Split(path, "/") {
-			pp := zdocs.PathPart{PathStub: stub, Type: zdocs.PressField}
-			parts = append(parts, pp)
+		path, readable := zuiparts.PathsForView(v)
+		if zuiparts.PartOpener != nil {
+			zuiparts.PartOpener.OpenGUIFromPath(path)
 		}
-		if zdocs.PartOpener != nil {
-			zdocs.PartOpener.OpenGUIFromPathParts(parts)
-		}
+		v.SetToolTip(readable)
 	})
 
 }
@@ -245,7 +243,7 @@ func (v *Label) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 }
 
 /*
-func (v *Label) SearchForDocs(match string, cell zdocs.PathPart) []zdocs.SearchResult {
+func (v *Label) SearchForDocs(match string, cell zuiparts.PathPart) []zuiparts.SearchResult {
 	// https://pkg.go.dev/golang.org/x/text/search#Matcher.IndexString
 	if !v.IsDocSearchable {
 		return nil
@@ -253,12 +251,13 @@ func (v *Label) SearchForDocs(match string, cell zdocs.PathPart) []zdocs.SearchR
 	var texts []string
 	zstr.AddNonEmpty(&texts, v.Tex(), v.Tooltip())
 	cell.PathStub = zstr.Concat("/", cell.PathStub, v.ObjectName())
-	var result zdocs.SearchResult
+	var result zuiparts.SearchResult
 	result.Match = text
 }
 */
 
-func (v *Label) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	item := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "", "", v.Text())
-	return []zdocs.SearchableItem{item}
+func (v *Label) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if v.IsSearchable() {
+		parent.AddChild(searchText, zuiparts.NormalField, "", v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip())
+	}
 }

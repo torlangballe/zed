@@ -6,6 +6,7 @@
 package zslicegrid
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -13,13 +14,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zalert"
 	"github.com/torlangballe/zed/zui/zaudio"
 	"github.com/torlangballe/zed/zui/zclipboard"
 	"github.com/torlangballe/zed/zui/zcontainer"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zfields"
 	"github.com/torlangballe/zed/zui/zgridlist"
+	"github.com/torlangballe/zed/zui/zheader"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
@@ -28,6 +30,7 @@ import (
 	"github.com/torlangballe/zed/zui/zshortcuts"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zui/zwindow"
@@ -105,7 +108,7 @@ type OptionType int
 const (
 	AddNone              OptionType = 0
 	AddBar               OptionType = 1 << iota // Adds a bar stack above the grid.
-	AddSearch                                   // Adds a search field that uses v.FilterFunc to decide if the search matches. Sets AddBar.
+	AddFilter                                   // Adds a search field that uses v.FilterFunc to decide if the search matches. Sets AddBar.
 	AddMenu                                     // Adds a menu of actions in the bar, with some defaults. Sets AddBar. v.CreateDefaultMenuItems() creates default actions.
 	AddChangeLayout                             // If set a button to order horizontal first or vertical first is shown
 	AllowNew                                    // There is a Add New item menu
@@ -161,7 +164,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 	if options&AddBarInHeader != 0 {
 		options |= AddHeader
 	}
-	if options&(AddSearch|AddMenu|AddChangeLayout|AddDocumentationIcon|AddBarInHeader) != 0 {
+	if options&(AddFilter|AddMenu|AddChangeLayout|AddDocumentationIcon|AddBarInHeader) != 0 {
 		options |= AddBar
 	}
 	v.Options = options
@@ -177,8 +180,8 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 			v.Add(v.Bar, zgeo.TopLeft|zgeo.HorExpand)
 		}
 	}
-	if options&AddSearch != 0 {
-		v.SearchField = ztext.SearchFieldNew(ztext.Style{}, 12)
+	if options&AddFilter != 0 {
+		v.SearchField = ztext.NewSearchField(ztext.Style{}, 12, true)
 		v.SearchField.TextView.SetKeepFocusOnOutsideClick()
 		v.SearchField.SetValueHandler("zslicegrid.Search", func(edited bool) {
 			v.CurrentLowerCaseSearchText = strings.ToLower(v.SearchField.Text())
@@ -216,12 +219,10 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 		if v.Options&AddBarInHeader != 0 || zstyle.Dark {
 			name = "gear-white"
 		}
-		actions := zimageview.NewWithCachedPath("images/zcore/"+name+".png", zgeo.SizeD(18, 18))
-		actions.SetObjectName("action-menu")
-		actions.DownsampleImages = true
+		actions := zimageview.XNew("action-menu", "images/zcore/"+name+".png", zgeo.SizeD(18, 18))
 		v.ActionMenu = zmenu.NewMenuedOwner()
 		v.ActionMenu.Build(actions)
-		v.ActionMenu.Name = v.ObjectName()
+		v.ActionMenu.Name = "actions"
 		v.Bar.Add(actions, zgeo.CenterRight, zgeo.SizeNull)
 	}
 	if options&AddDocumentationIcon != 0 {
@@ -928,57 +929,56 @@ func addHierarchy(stack *zcontainer.StackView) {
 }
 */
 
-func (v *SliceGridView[S]) CreateDefaultMenuItems(ids []string, forSingleCell bool) []zmenu.MenuedOItem {
-	var items []zmenu.MenuedOItem
-	if zdocs.IsGettingSearchItems || v.Options&AllowNew != 0 && !forSingleCell {
+func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuedOItem, ids []string, forSingleCell, inSelectedPart bool) {
+	if !inSelectedPart && !forSingleCell && v.Options&AllowNew != 0 {
 		add := zmenu.MenuedSCFuncAction("Add New "+v.StructName+"…", 'N', 0, v.addNewItem)
-		items = append(items, add)
+		*addTo = append(*addTo, add)
 	}
-	if v.Grid.CellCountFunc() > 0 || zdocs.IsGettingSearchItems {
-		if v.Grid.MultiSelectable && !forSingleCell {
+	if v.Grid.CellCountFunc() > 0 || zuiparts.IsGettingSearchItems() {
+		if v.Grid.MultiSelectable && !forSingleCell && !inSelectedPart {
 			all := zmenu.MenuedSCFuncAction("Select All", 'A', 0, func() {
 				v.Grid.SelectAll(true)
 			})
-			items = append(items, all)
+			*addTo = append(*addTo, all)
 		}
-		if len(ids) > 0 || zdocs.IsGettingSearchItems {
+		if (len(ids) > 0 && inSelectedPart) || zuiparts.IsGettingSearchItems() {
 			nitems := v.NameOfXItemsFunc(ids, true)
-			if v.Options&AllowDuplicate != 0 || zdocs.IsGettingSearchItems {
-				del := zmenu.MenuedSCFuncAction("Duplicate "+nitems+"…", 'D', 0, func() {
+			if v.Options&AllowDuplicate != 0 || zuiparts.IsGettingSearchItems() {
+				del := zmenu.MenuedSCFuncAction("Duplicate…", 'D', 0, func() {
 					v.duplicateItems(nitems, ids)
 				})
-				items = append(items, del)
+				*addTo = append(*addTo, del)
 			}
-			if v.Options&AllowDelete != 0 || zdocs.IsGettingSearchItems {
-				del := zmenu.MenuedSCFuncAction("Delete "+nitems+"…", zkeyboard.KeyBackspace, 0, func() {
+			if v.Options&AllowDelete != 0 || zuiparts.IsGettingSearchItems() {
+				del := zmenu.MenuedSCFuncAction("Delete…", zkeyboard.KeyBackspace, 0, func() {
 					v.HandleDeleteKey(true, ids)
 				})
-				items = append(items, del)
+				*addTo = append(*addTo, del)
 			}
-			if v.Options&AllowEdit != 0 || zdocs.IsGettingSearchItems {
-				edit := zmenu.MenuedSCFuncAction("Edit "+nitems, ' ', 0, func() {
+			if v.Options&AllowEdit != 0 || zuiparts.IsGettingSearchItems() {
+				edit := zmenu.MenuedSCFuncAction("Edit", ' ', 0, func() {
 					// zlog.Info("SGV.Edit")
 					v.EditItemIDs(ids, false, nil)
 				})
-				items = append(items, edit)
+				*addTo = append(*addTo, edit)
 			}
-			if v.Options&AllowView != 0 || zdocs.IsGettingSearchItems {
-				edit := zmenu.MenuedSCFuncAction("View "+nitems, ' ', 0, func() {
+			if v.Options&AllowView != 0 || zuiparts.IsGettingSearchItems() {
+				edit := zmenu.MenuedSCFuncAction("View", ' ', 0, func() {
 					v.ViewItemIDs(ids, false, nil)
 				})
-				items = append(items, edit)
+				*addTo = append(*addTo, edit)
 			}
 		}
-		if v.Options&AllowCopyPaste != 0 || zdocs.IsGettingSearchItems {
-			if len(ids) > 0 || zdocs.IsGettingSearchItems {
-				nitems := v.NameOfXItemsFunc(ids, true)
-				copy := zmenu.MenuedFuncAction("Copy "+nitems+" to Clipboard", func() {
+		if v.Options&AllowCopyPaste != 0 || zuiparts.IsGettingSearchItems() {
+			if (len(ids) > 0 && inSelectedPart) || zuiparts.IsGettingSearchItems() {
+				// nitems := v.NameOfXItemsFunc(ids, true)
+				copy := zmenu.MenuedFuncAction("Copy to Clipboard", func() {
 					v.copyItemsToClipboard(ids)
 				})
 				copy.Shortcut = zkeyboard.CopyKeyMod
-				items = append(items, copy)
+				*addTo = append(*addTo, copy)
 			}
-			if !forSingleCell || zdocs.IsGettingSearchItems {
+			if !forSingleCell && !inSelectedPart || zuiparts.IsGettingSearchItems() {
 				name := "items"
 				if v.StructName != "" {
 					name = zwords.PluralizeEnglishWord(v.StructName)
@@ -987,11 +987,10 @@ func (v *SliceGridView[S]) CreateDefaultMenuItems(ids []string, forSingleCell bo
 					v.pasteItemsFromClipboard()
 				})
 				paste.Shortcut = zkeyboard.PasteKeyMod
-				items = append(items, paste)
+				*addTo = append(*addTo, paste)
 			}
 		}
 	}
-	return items
 }
 
 func (v *SliceGridView[S]) pasteItemsFromClipboard() {
@@ -1036,7 +1035,7 @@ func (o OptionType) String() string {
 	if o&AddBar != 0 {
 		str += "bar "
 	}
-	if o&AddSearch != 0 {
+	if o&AddFilter != 0 {
 		str += "search "
 	}
 	if o&AddMenu != 0 {
@@ -1069,42 +1068,55 @@ func (o OptionType) String() string {
 	return strings.TrimRight(str, " ")
 }
 
-func (v *SliceGridView[S]) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
+func (v *SliceGridView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	si := v.AddSearchItemsWithoutFinalAdd(ctx, parent, searchText, recursive)
+	if recursive { // when not recursive, MakeChild already added si to parent
+		parent.AddIfMatch(si)
+	}
+}
+
+func (v *SliceGridView[S]) AddSearchItemsWithoutFinalAdd(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) *zuiparts.SearchItem {
 	if !v.IsSearchable() {
 		return nil
 	}
-	basePath := currentPath
+	title := "table"
 	if v.Options&AddNameAsSearchItem != 0 {
-		basePath = zdocs.AddedPath(currentPath, zdocs.StaticField, v.ObjectName(), v.ObjectName())
+		title = v.ObjectName()
 	}
-	tablePath := zdocs.AddedPath(basePath, zdocs.StaticField, "Table", "Table")
-	columnsPath := zdocs.AddedPath(tablePath, zdocs.StaticField, "Columns", "Columns")
+	si := parent.MakeChild(searchText, zuiparts.NormalField, title, v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
+	if !recursive {
+		return si
+	}
+	var h *zheader.HeaderView
+	fi := parent.MakeChild(searchText, zuiparts.NormalField, "fields", "fields", "", reflect.TypeOf(h), "", !recursive)
 	var s S
 	v.ReadyToShow(false)
 	zfields.ForEachField(&s, zfields.FieldParameters{IgnoreUseInAndINTags: true}, nil, func(each zfields.FieldInfo) bool {
 		if each.Field.HasFlag(zfields.FlagIsNotGUISearchable) {
 			return true
 		}
-		items := zfields.MakeSearchableFieldItems(columnsPath, each.Field)
-		parts = append(parts, items...)
+		if each.Field.HasFlag(zfields.FlagIsForZDebugOnly) && !zui.DebugOwnerMode {
+			return true
+		}
+		zfields.AddPlatonicFieldSearchItem(ctx, fi, searchText, each)
 		return true
 	})
-	if v.ActionMenu != nil {
-		path := zdocs.AddedPath(tablePath, zdocs.StaticField, "Action Menu", "menu")
-		items := v.ActionMenu.GetSearchableItems(path)
-		parts = append(parts, items...)
-	}
-	if v.Options&RowsGUISearchable != 0 {
-		v.doFilter(*v.slicePtr) // we need to get filteredSlice set since it's what's acrtually used
-		path := zdocs.AddedPath(tablePath, zdocs.StaticField, "Rows", "Rows")
-		items := v.Grid.GetSearchableItems(path)
-		parts = append(parts, items...)
-	}
+	si.AddIfMatch(fi)
 	if v.Bar != nil {
-		path := zdocs.AddedPath(tablePath, zdocs.StaticField, "Bar", "Bar")
-		items := v.Bar.GetSearchableItems(path)
-		parts = append(parts, items...)
+		zuiparts.Print = true
+		zuiparts.AddSearchItemsIfAny(ctx, v.Bar, si, searchText, recursive) // this should add action menu if any
+		zuiparts.Print = false
 	}
-	return parts
+	return si
+}
+
+func (v *SliceGridView[S]) AddForCountMenuItem(items *[]zmenu.MenuedOItem, selected []string) {
+	if len(selected) == 0 {
+		return
+	}
+	nitems := v.NameOfXItemsFunc(selected, true)
+	row := zmenu.MenuedItem("For selected " + nitems + ":")
+	row.IsDisabled = true
+	sep := zmenu.MenuedOItemSeparator
+	*items = append(*items, sep, row)
 }

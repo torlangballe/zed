@@ -3,12 +3,13 @@
 package zmenu
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strings"
 
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zdevice"
 	"github.com/torlangballe/zed/zutil/zdict"
@@ -103,7 +104,7 @@ func (v *MenuView) SetMaxWidth(max float64) {
 }
 
 func (v *MenuView) SetStoreKey(key string, def any) {
-	if zdocs.IsGettingSearchItems {
+	if zuiparts.IsGettingSearchItems() {
 		return
 	}
 	v.storeKey = key
@@ -118,14 +119,25 @@ func (v *MenuView) SetStoreKey(key string, def any) {
 	}
 }
 
-func (v *MenuView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	stub := "" //v.ObjectName()
-	for _, ditem := range v.items {
-		key := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, stub, stub, ditem.Name)
-		parts = append(parts, key)
+func (v *MenuView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
 	}
-	return parts
+	si := parent.MakeChild(searchText, zuiparts.NormalField, v.ObjectName(), "menu", "", reflect.TypeOf(v), "", !recursive)
+	if !recursive {
+		return
+	}
+	for _, ditem := range v.items {
+		if ditem.Name == MenuSeparatorID {
+			continue
+		}
+		str := ditem.Name
+		if ditem.Value != nil {
+			str += fmt.Sprintf(" : %v", ditem.Value)
+		}
+		si.AddChild(searchText, zuiparts.PressField, str, "row", "", reflect.TypeOf(ditem), "")
+	}
+	parent.AddIfMatch(si)
 }
 
 func MenuViewCurrentValue(storeKey string, def any) any {

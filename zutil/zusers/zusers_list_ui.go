@@ -59,15 +59,18 @@ func makeTableOwner(users []User) *userTable {
 		old(ids)
 	}
 	ut.grid.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
+		var items []zmenu.MenuedOItem
 		selected := ut.grid.Grid.SelectedIDsOrHoverIDOrAll()
-		def := ut.grid.CreateDefaultMenuItems(selected, false)
-		nitems := ut.grid.NameOfXItemsFunc(selected, true)
-		return append(def,
-			zmenu.MenuedFuncAction("Unauthorize sessions for "+nitems, func() {
-				ut.unauthorizeUsers(ut.grid.Grid.SelectedIDs())
-			}),
-			zmenu.MenuedFuncAction("Add User…", ut.addUser),
-		)
+		ut.grid.AddDefaultMenuItems(&items, selected, false, false)
+		add := zmenu.MenuedFuncAction("Add User…", ut.addUser)
+		items = append(items, add)
+		ut.grid.AddForCountMenuItem(&items, selected)
+		ut.grid.AddDefaultMenuItems(&items, selected, false, true)
+		unauth := zmenu.MenuedFuncAction("Unauthorize sessions", func() {
+			ut.unauthorizeUsers(ut.grid.Grid.SelectedIDs())
+		})
+		items = append(items, unauth)
+		return items
 	}
 	ut.grid.StoreChangedItemFunc = storeUser
 	ut.grid.CallDeleteItemFunc = deleteUser

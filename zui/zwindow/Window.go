@@ -31,12 +31,13 @@ type Window struct {
 }
 
 type Options struct {
-	URL          string
-	ID           string
-	Pos          *zgeo.Pos
-	Size         zgeo.Size
-	Alignment    zgeo.Alignment
-	FullScreenID int64 // screen id to go full screen on. -1 is use main. 0 is ignore.
+	URL              string
+	ID               string
+	Pos              *zgeo.Pos
+	Size             zgeo.Size
+	Alignment        zgeo.Alignment
+	RelativeToWindow *Window
+	FullScreenID     int64 // screen id to go full screen on. -1 is use main. 0 is ignore.
 }
 
 var (

@@ -5,17 +5,19 @@ package zshape
 //  Created by Tor Langballe on /22/10/15.
 
 import (
+	"context"
 	"math"
+	"reflect"
 
 	"github.com/torlangballe/zed/zui/zcanvas"
 	"github.com/torlangballe/zed/zui/zcontainer"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zdevice"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -300,23 +302,19 @@ func (v *ShapeView) SetColor(c zgeo.Color) {
 	// zlog.Info("SV.SetColor:", zlog.Pointer(v), v.Hierarchy(), c, v.Color(), zdebug.CallingStackString())
 }
 
-func (v *ShapeView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	if v.SubPart != nil {
-		sig, _ := v.SubPart.(zdocs.SearchableItemsGetter)
-		if sig != nil {
-			subPath := zdocs.AddedPath(currentPath, zdocs.StaticField, v.ObjectName(), v.ObjectName())
-			subParts := sig.GetSearchableItems(subPath)
-			parts = append(parts, subParts...)
+func (v *ShapeView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
+	}
+	si := parent.MakeChild(searchText, zuiparts.NormalField, v.textInfo.Text, v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip(), false)
+	if len(si.Fragments) == 0 {
+		si.Type = zuiparts.FillerField
+	}
+	if recursive {
+		adder, _ := v.SubPart.(zuiparts.SearchItemsAdder)
+		if adder != nil {
+			adder.AddSearchItems(ctx, si, searchText, recursive)
 		}
 	}
-	if len(parts) == 0 && v.textInfo.Text != "" {
-		ctype := zdocs.StaticField
-		if v.PressedHandler() != nil {
-			ctype = zdocs.PressField
-		}
-		item := zdocs.MakeSearchableItem(currentPath, ctype, v.ObjectName(), v.ObjectName(), v.textInfo.Text)
-		parts = append(parts, item)
-	}
-	return parts
+	parent.AddIfMatch(si)
 }

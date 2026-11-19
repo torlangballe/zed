@@ -3,17 +3,18 @@
 package zfields
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strconv"
 
 	"github.com/torlangballe/zed/zui/zcontainer"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zmenu"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zbits"
 	"github.com/torlangballe/zed/zutil/zdict"
@@ -345,8 +346,5 @@ func makeButton(shape, col string) *zimageview.ImageView {
 	return zimageview.New(nil, true, str, zgeo.SizeD(20, 20))
 }
 
-func (v *FieldSliceView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	// var parts []zdocs.SearchableItem
-	// zlog.Info("FieldSliceView.GetSearchableItems", v.ObjectName())
-	return nil
+func (v *FieldSliceView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 }

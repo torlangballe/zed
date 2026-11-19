@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/torlangballe/zed/zui/zalert"
-	"github.com/torlangballe/zed/zui/zdocs"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zutil/zkeyvalue"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zmap"
@@ -21,7 +21,7 @@ type MenuedSetOwner[A zstr.NameGetter] struct {
 	MenuedOwner
 	MakeItemFunc    func(name string) A
 	DeleteItemFunc  func(id int64, a A)
-	EditSetItemFunc func(id int64, a A, edited func(a A, toCustom bool)) zdocs.SearchableItemsGetter
+	EditSetItemFunc func(id int64, a A, edited func(a A, toCustom bool)) zuiparts.SearchItemsAdder
 	AddTitle        string
 	AddPromptText   string
 	HasCustom       bool
@@ -190,9 +190,9 @@ func (o *MenuedSetOwner[A]) createItems() []MenuedOItem {
 		items = append(items, del)
 		if o.EditSetItemFunc != nil {
 			edit := MenuedAction("Edit "+qname+"…", editID)
-			if zdocs.IsGettingSearchItems {
-				var a A
-				edit.SearchableSubView = o.EditSetItemFunc(0, a, nil)
+			if zuiparts.IsGettingSearchItems() {
+				// var a A
+				// edit.SearchableSubView = o.EditSetItemFunc(0, a, nil)
 			} else {
 				edit.Function = func() {
 					id := selectedItem.Value.(int64)

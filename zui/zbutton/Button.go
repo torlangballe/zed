@@ -3,9 +3,12 @@
 package zbutton
 
 import (
-	"github.com/torlangballe/zed/zui/zdocs"
+	"context"
+	"reflect"
+
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zfloat"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -64,7 +67,6 @@ func (v *Button) SetMinWidth(min float64) {
 func (v *Button) SetMaxWidth(max float64) {
 	v.maxWidth = max
 }
-
 func (v *Button) GetToolTipAddition() string {
 	var str string
 	if !v.KeyboardShortcut.IsNull() {
@@ -92,14 +94,9 @@ func (v *Button) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 // 	return false
 // }
 
-func (v *Button) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	item := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "", "", v.Text())
-	parts = append(parts, item)
-	tip := v.ToolTip()
-	if tip != "" {
-		item = zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "Tip", "Tip", tip)
-		parts = append(parts, item)
+func (v *Button) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if v.IsSearchable() {
+		title := v.Text()
+		parent.AddChild(searchText, zuiparts.NormalField, title, v.ObjectName(), title, reflect.TypeOf(v), v.ToolTip())
 	}
-	return []zdocs.SearchableItem{item}
 }

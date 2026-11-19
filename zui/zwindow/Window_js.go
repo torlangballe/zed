@@ -28,12 +28,11 @@ type windowNative struct {
 
 func init() {
 	zdom.WindowJS.Set("onbeforeunload", js.FuncOf(func(a js.Value, array []js.Value) interface{} {
-		// zlog.Info("Main window closed or refreshed?")
+		// zlog.Info("Main window closed or refreshed?", len(windows))
 		for w, _ := range windows {
 			if w.Element.Equal(zdom.WindowJS) {
 				continue
 			}
-			zlog.Info("onbeforeunload w:", w.ID)
 			w.Close()
 		}
 		// windows = map[*Window]bool{} // this might not be necessary, as we're shutting down? This is trigger when adding things to document like temporary link
@@ -427,8 +426,14 @@ func getRectFromOptions(o Options) (rect zgeo.Rect, gotPos, gotSize bool) {
 	}
 	if o.Alignment != zgeo.AlignmentNone {
 		zlog.Assert(!o.Size.IsNull())
-		srect := zscreen.GetMain().Rect
-		wrects := []zgeo.Rect{srect}
+		var srect, relRect zgeo.Rect
+		srect = zscreen.GetMain().Rect
+		if o.RelativeToWindow != nil {
+			relRect = o.RelativeToWindow.Rect()
+		} else {
+			relRect = srect
+		}
+		wrects := []zgeo.Rect{relRect}
 		var minSum float64
 		for _, ai := range o.Alignment.SplitIntoIndividual() {
 			for _, wr := range wrects {

@@ -16,3 +16,5 @@
 go.work
 unittest*.png
 unittest*.svg
+CLAUDE.local.md
+.vscode/

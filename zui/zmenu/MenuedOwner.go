@@ -3,6 +3,7 @@
 package zmenu
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"path"
@@ -16,7 +17,6 @@ import (
 	"github.com/torlangballe/zed/zui/zcanvas"
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zcustom"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zgridlist"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zimageview"
@@ -26,6 +26,7 @@ import (
 	"github.com/torlangballe/zed/zui/zshape"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zdict"
@@ -84,18 +85,18 @@ type MenuedOwner struct {
 }
 
 type MenuedOItem struct {
-	Name              string
-	Value             any
-	Selected          bool
-	LabelColor        zgeo.Color
-	TextColor         zgeo.Color
-	Shortcut          zkeyboard.KeyMod
-	IsDisabled        bool
-	IsAction          bool
-	IsSeparator       bool
-	IsDebug           bool
-	Function          func()
-	SearchableSubView zdocs.SearchableItemsGetter
+	Name        string
+	Value       any
+	Selected    bool
+	LabelColor  zgeo.Color
+	TextColor   zgeo.Color
+	Shortcut    zkeyboard.KeyMod
+	IsDisabled  bool
+	IsAction    bool
+	IsSeparator bool
+	IsDebug     bool
+	Function    func()
+	// SearchableSubView zuiparts.SearchableItemsGetter
 }
 
 var (
@@ -125,6 +126,12 @@ func MenuedAction(name string, val any) MenuedOItem {
 	item.Name = name
 	item.Value = val
 	item.IsAction = true
+	return item
+}
+
+func MenuedItem(name string) MenuedOItem {
+	var item MenuedOItem
+	item.Name = name
 	return item
 }
 
@@ -168,6 +175,11 @@ func (o *MenuedOwner) Build(view zview.View) {
 			o.isRemoved = true
 		})
 	}
+	spo, _ := view.(zview.SubPartOwner)
+	if spo != nil {
+		spo.SetSubPart(o)
+	}
+	view.Native().SetSearchable(true)
 	o.View = view
 	if view != nil {
 		f := func() { // SetPressedDownHandler doesn't fire for some reaspm. so using SetPressedHandler.
@@ -938,27 +950,20 @@ func (o *MenuedOwner) Dump() {
 	}
 }
 
-func (o *MenuedOwner) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	items := o.getItems()
-	for _, ditem := range items {
+func (o *MenuedOwner) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	si := parent.MakeChild(searchText, zuiparts.NormalField, o.Name, "menu", "", reflect.TypeOf(o), "", !recursive)
+	if !recursive {
+		return
+	}
+	for _, ditem := range o.getItems() {
 		if ditem.IsDebug && !zui.DebugOwnerMode || ditem.IsSeparator {
 			continue
 		}
-		key := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "", "", ditem.Name)
-		parts = append(parts, key)
-		if ditem.SearchableSubView != nil {
-			view := ditem.SearchableSubView.(zview.View)
-			r, _ := view.(zview.ReadyToShowType)
-			if r != nil {
-				r.ReadyToShow(true)
-				r.ReadyToShow(false)
-			}
-			subPath := zdocs.AddedPath(currentPath, zdocs.StaticField, ditem.Name, ditem.Name)
-			items := ditem.SearchableSubView.GetSearchableItems(subPath)
-			parts = append(parts, items...)
-			view.Native().PerformAddRemoveFuncs(false)
+		str := ditem.Name
+		if !ditem.IsAction && ditem.Value != nil {
+			str += fmt.Sprintf(" : %v", ditem.Value)
 		}
+		si.AddChild(searchText, zuiparts.PressField, str, "row", "", reflect.TypeOf(ditem), "")
 	}
-	return parts
+	parent.AddIfMatch(si)
 }

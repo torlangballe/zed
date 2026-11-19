@@ -13,20 +13,22 @@
 package zgridlist
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zcustom"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zscrollview"
 	"github.com/torlangballe/zed/zui/zshortcuts"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zutil/zbool"
@@ -1025,15 +1027,14 @@ func (v *GridListView) ForEachCell(got func(cellID string, outer, inner zgeo.Rec
 }
 
 func (v *GridListView) SetRect(rect zgeo.Rect) {
-	// zlog.Info("GLV:SetRect", v.Hierarchy(), rect, zdebug.CallingStackString())
 	if rect.Size.W == 0 {
-		// zlog.Info("GLV:SetRect rect.W==0:", v.Hierarchy(), rect)
 		return
 	}
 	r := rect.Plus(zgeo.RectFromXY2(v.FocusWidth-1, v.FocusWidth, -v.FocusWidth+1, -v.FocusWidth+1))
 	s := v.CalculatedGridSize(r.Size)
 	w := r.Size.W - v.BarSize()
 	cs := zgeo.SizeD(w, s.H)
+	// zlog.Info("GLV:SetRect", v.Hierarchy(), rect, r, cs)
 	v.ScrollView.SetRectWithChildSize(r, cs)
 	v.LayoutCells(v.UpdateOnceOnSetRect)
 	v.UpdateOnceOnSetRect = false
@@ -1406,10 +1407,10 @@ func (v *GridListView) AnyChildView() zview.View {
 	return view
 }
 
-func (v *GridListView) OpenGUIFromPathParts(parts []zdocs.PathPart) bool {
-	rowID := parts[0].PathStub
+func (v *GridListView) OpenGUIFromPath(path string) bool {
+	rowID := "1" //parts[0].PathStub
 	i := v.IndexOfID(rowID)
-	zlog.Info("GridListView.OpenGUIFromPathParts:", rowID, i)
+	zlog.Info("GridListView.OpenGUIFromPath:", rowID, i)
 	if i == -1 {
 		return false
 	}
@@ -1429,20 +1430,21 @@ func (v *GridListView) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 	return false
 }
 
-func (v *GridListView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	// zlog.Info("GridListView.GetSearchableItems", v.ObjectName(), v.IsSearchable(), v.CellCountFunc())
+func (v *GridListView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 	if !v.IsSearchable() {
-		return nil
+		return
 	}
-	var parts []zdocs.SearchableItem
+	si := parent.MakeChild(searchText, zuiparts.NormalField, "", v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
+	if !recursive {
+		return
+	}
 	for i := range v.CellCountFunc() {
 		cid := v.IDAtIndexFunc(i)
 		child := v.CreateCellFunc(v, cid)
 		name := fmt.Sprint(i + 1)
-		path := zdocs.AddedPath(currentPath, zdocs.PressField, name, name)
-		sig := child.(zdocs.SearchableItemsGetter)
-		items := sig.GetSearchableItems(path)
-		parts = append(parts, items...)
+		ci := si.MakeChild(searchText, zuiparts.NormalField, cid, name, "", reflect.TypeOf(child), "", false)
+		zuiparts.AddSearchItemsIfAny(ctx, child, ci, searchText, recursive)
+		si.AddIfMatch(ci)
 	}
-	return parts
+	parent.AddIfMatch(si)
 }

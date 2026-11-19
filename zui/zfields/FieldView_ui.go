@@ -3,6 +3,7 @@
 package zfields
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"reflect"
@@ -11,12 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zalert"
 	"github.com/torlangballe/zed/zui/zbutton"
 	"github.com/torlangballe/zed/zui/zcheckbox"
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zcursor"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
@@ -28,6 +29,7 @@ import (
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/ztextinfo"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zui/zwindow"
@@ -2814,86 +2816,73 @@ func (v *FieldView) CreateStoreKeyForField(f *Field, name string) string {
 	return zstr.Concat("/", h, name)
 }
 
-func (v *FieldView) OpenGUIFromPathParts(parts []zdocs.PathPart) bool {
-	fieldName := parts[0].PathStub
-	child, _, _ := v.FindNamedViewOrInLabelized(fieldName, nil)
-	if child != nil {
-		if len(parts) == 1 {
-			old := v.BGColor()
-			child.SetBGColor(zgeo.ColorYellow)
-			child.Native().Focus(true)
-			ztimer.StartIn(1.2, func() {
-				child.SetBGColor(old)
-			})
-			return true
-		}
-		o, _ := child.(zdocs.GUIPartOpener)
-		if o != nil {
-			return o.OpenGUIFromPathParts(parts[1:])
-		}
-	}
+func (v *FieldView) OpenGUIFromPath(path string) bool {
+	// fieldName := parts[0].PathStub
+	// child, _, _ := v.FindNamedViewOrInLabelized(fieldName, nil)
+	// if child != nil {
+	// 	if len(parts) == 1 {
+	// 		old := v.BGColor()
+	// 		child.SetBGColor(zgeo.ColorYellow)
+	// 		child.Native().Focus(true)
+	// 		ztimer.StartIn(1.2, func() {
+	// 			child.SetBGColor(old)
+	// 		})
+	// 		return true
+	// 	}
+	// 	o, _ := child.(zuiparts.GUIPartOpener)
+	// 	if o != nil {
+	// 		return o.OpenGUIFromPath(parts[1:])
+	// 	}
+	// }
 	return false
 }
 
-func (v *FieldView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	// zlog.Info("FV.GetSearchableItems", v.Hierarchy(), v.frameTitle)
-	path := currentPath
-	if v.frameTitle != "" {
-		item := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "", "", v.frameTitle)
-		parts = append(parts, item)
-		path = zdocs.AddedPath(currentPath, zdocs.StaticField, v.frameTitle, v.frameTitle)
+func (v *FieldView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	title := v.frameTitle
+	if title == "" {
+		title = v.params.Name
+	}
+	si := parent.MakeChild(searchText, zuiparts.NormalField, title, v.ObjectName(), title, reflect.TypeOf(v), "", !recursive)
+	if !recursive {
+		return
 	}
 	ForEachField(v.data, v.params.FieldParameters, v.Fields, func(each FieldInfo) bool {
-		view, label, _ := v.FindNamedViewOrInLabelized(each.Field.FieldName, each.Field)
-		var labelText string
-		if label != nil && label.Native().IsSearchable() {
-			labelText = each.Field.TitleOrName()
-			item := zdocs.MakeSearchableItem(path, zdocs.StaticField, "", "", labelText)
-			parts = append(parts, item)
+		if each.Field.HasFlag(FlagIsForZDebugOnly) && !zui.DebugOwnerMode {
+			return true
 		}
-		if view != nil && view.Native().IsSearchable() {
-			o, _ := view.(ztext.TextOwner)
-			// zlog.Info("FV.GetSearchableItems", v.Hierarchy(), each.Field.FieldName, o != nil, reflect.TypeOf(view))
-			if o != nil {
-				text := o.Text()
-				if text != "" && text != labelText {
-					stub := each.Field.FieldName
-					titleOrName := each.Field.TitleOrName()
-					if titleOrName == text {
-						stub = ""
-						titleOrName = ""
-					}
-					item := zdocs.MakeSearchableItem(path, zdocs.ValueField, titleOrName, stub, text)
-					parts = append(parts, item)
-				}
-			} else {
-				sig, _ := view.(zdocs.SearchableItemsGetter)
-				if sig != nil {
-					subPath := zdocs.AddedPath(path, zdocs.StaticField, each.Field.TitleOrName(), each.Field.FieldName)
-					items := sig.GetSearchableItems(subPath)
-					parts = append(parts, items...)
-				}
-			}
+		if each.Field.HasFlag(FlagIsNotGUISearchable) {
+			return true
 		}
+		view, _, _ := v.FindNamedViewOrInLabelized(each.Field.FieldName, each.Field)
+		var labelTitle string
+		if view == nil {
+			return true
+		}
+		labelTitle = each.Field.TitleOrName()
+		if !view.Native().IsSearchable() {
+			return true
+		}
+		ptype := zuiparts.NormalField
+		if each.Field.IsStatic() {
+			ptype = zuiparts.EditableField
+		}
+		var text string
+		o, textOwner := view.(ztext.TextOwner)
+		if o != nil {
+			text = o.Text()
+		}
+		if text == labelTitle { // things like shapeview, buttons are text owners, so we get text same as title
+			text = ""
+		}
+		// if each.Field.FieldName == "UpdateSSLDomainsInWorkers" {
+		// 	zlog.Info("AddSSL:", labelTitle, text, each.Field.Description)
+		// }
+		fi := si.MakeChild(searchText, ptype, labelTitle, each.Field.FieldName, text, each.ReflectValue.Type(), each.Field.Description, false)
+		if !textOwner {
+			zuiparts.AddSearchItemsIfAny(ctx, view, fi, searchText, recursive)
+		}
+		si.AddIfMatch(fi)
 		return true
 	})
-	return parts
-}
-
-func MakeSearchableFieldItems(path []zdocs.PathPart, f *Field) []zdocs.SearchableItem {
-	var parts []zdocs.SearchableItem
-	item := zdocs.MakeSearchableItem(path, zdocs.StaticField, "", "", f.Name)
-	parts = append(parts, item)
-	subPath := zdocs.AddedPath(path, zdocs.StaticField, f.Name, f.FieldName)
-
-	if f.Tooltip != "" && !strings.HasPrefix(f.Tooltip, ".") {
-		item := zdocs.MakeSearchableItem(subPath, zdocs.StaticField, "Tip", "Tip", f.Tooltip)
-		parts = append(parts, item)
-	}
-	if f.Description != "" {
-		item := zdocs.MakeSearchableItem(subPath, zdocs.StaticField, "Desc", "Desc", f.Description)
-		parts = append(parts, item)
-	}
-	return parts
+	parent.AddIfMatch(si)
 }

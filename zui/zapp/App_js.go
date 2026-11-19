@@ -7,7 +7,6 @@ import (
 
 	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zdom"
-	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zutil/xrpc"
 	"github.com/torlangballe/zed/zutil/zbool"
 	"github.com/torlangballe/zed/zutil/zdebug"
@@ -16,6 +15,7 @@ import (
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zrest"
 	"github.com/torlangballe/zed/zutil/zstr"
+	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
 var cookies map[string]string
@@ -96,7 +96,7 @@ func SetUIDefaults(rpcPort int) (path string, args map[string]string) {
 	}
 	url.RawQuery = ""
 	DownloadPathPrefix = url.String()
-	zwidgets.DocumentationPathPrefix = DownloadPathPrefix + "doc/"
+	DocumentationPathPrefix = DownloadPathPrefix + "doc/"
 	path, args = MainArgs()
 	if zbool.FromString(args["ztest"], false) {
 		zdebug.IsInTests = true // for testing gui
@@ -111,5 +111,6 @@ func SetUIDefaults(rpcPort int) (path string, args map[string]string) {
 		zdebug.HandleRestartFunc = guiRestartHandler
 		xrpc.MainRPC.Start()
 	}
+	ztimer.StartIn(1, CacheMarkdownFilesForSearch)
 	return
 }

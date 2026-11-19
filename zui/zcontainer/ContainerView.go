@@ -3,6 +3,7 @@
 package zcontainer
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"sort"
@@ -10,15 +11,14 @@ import (
 	"time"
 
 	"github.com/torlangballe/zed/zui/zcustom"
-	"github.com/torlangballe/zed/zui/zdocs"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zkeyboard"
+	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zdebug"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zslices"
-	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
@@ -775,63 +775,66 @@ func DumpHierarchy(view zview.View, add string) {
 	}
 }
 
-func (v *ContainerView) GetSearchableItems(currentPath []zdocs.PathPart) []zdocs.SearchableItem {
-	var got []zdocs.SearchableItem
-	var name string
-	if zstr.HasPrefix(v.ObjectName(), "$labelize.stack.", &name) {
-		item := zdocs.MakeSearchableItem(currentPath, zdocs.StaticField, "", "", name)
-		got = append(got, item)
-		subPath := zdocs.AddedPath(currentPath, zdocs.StaticField, name, name)
-		for _, c := range v.Cells {
-			var post string
-			if c.View != nil {
-				if zstr.HasPrefix(c.View.ObjectName(), "$labelize.label.", &post) {
-					if post == ".$desc" {
-						sig, _ := c.View.(zdocs.SearchableItemsGetter)
-						if sig != nil {
-							item := sig.GetSearchableItems(subPath)
-							got = append(got, item...)
-						}
-					}
-				} else {
-					sig, _ := c.View.(zdocs.SearchableItemsGetter)
-					if sig != nil {
-						parts := sig.GetSearchableItems(subPath)
-						got = append(got, parts...)
-					}
-				}
-			}
-		}
-		return got
+func (v *ContainerView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	// var name string
+	// if zstr.HasPrefix(v.ObjectName(), "$labelize.stack.", &name) {
+	// 	item := zuiparts.MakeSearchItem(zuiparts.StaticField, namexxx,xxx "", name)
+	// 	got = append(got, item)
+	// 	subPath := zuiparts.AddedPath(currentPath, zuiparts.StaticField, name, name)
+	// 	for _, c := range v.Cells {
+	// 		var post string
+	// 		if c.View != nil {
+	// 			if zstr.HasPrefix(c.View.ObjectName(), "$labelize.label.", &post) {
+	// 				if post == ".$desc" {
+	// 					sig, _ := c.View.(zuiparts.SearchableItemsGetter)
+	// 					if sig != nil {
+	// 						item := sig.GetSearchableItems(subPath)
+	// 						got = append(got, item...)
+	// 					}
+	// 				}
+	// 			} else {
+	// 				sig, _ := c.View.(zuiparts.SearchableItemsGetter)
+	// 				if sig != nil {
+	// 					parts := sig.GetSearchableItems(subPath)
+	// 					got = append(got, parts...)
+	// 				}
+	// 			}
+	// 		}
+	// 	}
+	// 	return got
+	// }
+	si := parent.MakeChild("", zuiparts.FillerField, "", v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip(), !recursive)
+	if !recursive {
+		return
 	}
-	containerPath := zdocs.AddedPath(currentPath, zdocs.FillerField, v.ObjectName(), v.ObjectName())
 	for _, c := range v.Cells {
+		if ctx.Err() != nil {
+			return
+		}
 		if c.View != nil && c.View.Native().IsSearchable() {
-			dls, _ := c.View.(zdocs.SearchableItemsGetter)
-			if dls != nil {
-				parts := dls.GetSearchableItems(containerPath)
-				got = append(got, parts...)
+			adder, _ := c.View.(zuiparts.SearchItemsAdder)
+			if adder != nil {
+				adder.AddSearchItems(ctx, si, searchText, recursive)
 			}
 		}
 	}
-	return got
+	parent.AddIfMatch(si)
 }
 
-// OpenGUIFromPathParts implements zdocs.GUIPartOpener to recusively try to open children.
-func (v *ContainerView) OpenGUIFromPathParts(parts []zdocs.PathPart) bool {
-	for _, c := range v.Cells {
-		if c.View != nil && c.View.Native().IsSearchable() {
-			o, _ := c.View.(zdocs.GUIPartOpener)
-			if o != nil {
-				handled := o.OpenGUIFromPathParts(parts)
-				if handled {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
+// func (v *ContainerView) OpenGUIFromPath(path string) bool {
+// 	for _, c := range v.Cells {
+// 		if c.View != nil && c.View.Native().IsSearchable() {
+// 			o, _ := c.View.(zuiparts.GUIPartOpener)
+// 			if o != nil {
+// 				handled := o.OpenGUIFromPath(parts)
+// 				if handled {
+// 					return true
+// 				}
+// 			}
+// 		}
+// 	}
+// 	return false
+// }
 
 func (v *ContainerView) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 	// zlog.Info("HandleOutsideShortcutRecursively1", view.Native().Hierarchy(), hasFocus)

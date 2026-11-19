@@ -3,6 +3,8 @@
 package ztext
 
 import (
+	"fmt"
+
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zstyle"
@@ -14,7 +16,7 @@ type SearchField struct {
 	TextView *TextView
 }
 
-func SearchFieldNew(style Style, chars int) *SearchField {
+func NewSearchField(style Style, chars int, isFilter bool) *SearchField {
 	s := &SearchField{}
 	s.StackView.Init(s, false, "search-stack")
 	s.SetCorner(11)
@@ -29,15 +31,20 @@ func SearchFieldNew(style Style, chars int) *SearchField {
 	tv.SetObjectName("search")
 	// tv.SetMargin(zgeo.RectFromXY2(0, 3, -24, -10))
 	// tv.SetMargin(zgeo.RectFromXY2(0, 3, -24, -10))
-	tv.SetNativePadding(zgeo.RectFromXY2(16, 0, 0, 0))
+	tv.SetNativePadding(zgeo.RectFromXY2(18, 4, -4, -2))
 	tv.JSSet("inputmode", "search")
 	tv.UpdateSecs = 0.2
-	iv := zimageview.NewWithCachedPath("images/zcore/magnifier.png", zgeo.SizeD(12, 12))
-	iv.MixColorForDarkMode = zgeo.ColorLightGray
+	icon := "magnifier"
+	if isFilter {
+		icon = "filter"
+	}
+	path := fmt.Sprintf("images/zcore/%s.png", icon)
+	iv := zimageview.XNew("icon", path, zgeo.SizeD(12, 12))
+	iv.SetDefaultLightenAmountForMode()
 	iv.SetAlpha(0.4)
 	s.Add(tv, zgeo.CenterRight|zgeo.Expand, zgeo.SizeD(16, 0))
 	s.Add(iv, zgeo.CenterLeft, zgeo.SizeD(6, 0)).Free = true
-	tv.SetValueHandler("zsearch.showCross", func(edited bool) {
+	tv.SetValueHandler("zsearch.ShowMag", func(edited bool) {
 		iv.Show(tv.Text() == "")
 		// zlog.Info("Show:", t.Text() == "")
 	})

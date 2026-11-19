@@ -34,7 +34,7 @@ var (
 	DownloadPathPrefix string // DownloadPathPrefix is the prefix to create a url to download something from the app
 	FixedDocValues     = zdict.Dict{}
 	docValuesFuncs     []func() zdict.Dict
-
+	MarkdownFileNames  []string
 	ServerTimezoneName string
 )
 
