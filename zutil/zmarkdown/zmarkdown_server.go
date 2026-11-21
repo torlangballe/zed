@@ -1,4 +1,4 @@
-//go:build server
+//go:build server && !js
 
 package zmarkdown
 
@@ -119,9 +119,27 @@ func (m *MarkdownConverter) ConvertToHTMLFromString(w io.Writer, fullmd, name st
 	renderer.AbsolutePrefix = m.AbsolutePrefix
 	output := blackfriday.Run([]byte(input),
 		blackfriday.WithExtensions(extensions),
-		blackfriday.WithRenderer(renderer))
+		blackfriday.WithRenderer(httpTargetBlankRenderer{renderer}))
 	_, err := w.Write([]byte(output))
 	return err
+}
+
+// httpTargetBlankRenderer only lets HrefTargetBlank add target="_blank" to http(s) links, so links to
+// other docs like streams.md open in the same view/window. Upstream blackfriday adds it to any link not
+// starting with #, /, ./ or ../.
+type httpTargetBlankRenderer struct {
+	*blackfriday.HTMLRenderer
+}
+
+func (r httpTargetBlankRenderer) RenderNode(w io.Writer, node *blackfriday.Node, entering bool) blackfriday.WalkStatus {
+	if node.Type == blackfriday.Link && r.Flags&blackfriday.HrefTargetBlank != 0 {
+		dest := string(node.LinkData.Destination)
+		if !strings.HasPrefix(dest, "http:") && !strings.HasPrefix(dest, "https:") {
+			r.Flags &^= blackfriday.HrefTargetBlank
+			defer func() { r.Flags |= blackfriday.HrefTargetBlank }()
+		}
+	}
+	return r.HTMLRenderer.RenderNode(w, node, entering)
 }
 
 // var linkReg = regexp.MustCompile(`\[[\w\s]+\]\(([\w/]+\.md)\)`)

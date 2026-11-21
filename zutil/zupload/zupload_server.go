@@ -1,7 +1,7 @@
 // The zupload server component needs to be Init()'ed to handle posts from the gui's default handling.
 // Call RegisterUploadHandler to register an upload handler. It handles a string id set in gui for an uploader.
 
-//go:build server
+//go:build server && !js
 
 package zupload
 

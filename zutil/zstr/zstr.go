@@ -1570,3 +1570,19 @@ func AlphaNumericASCIIOnly(str string) string {
 		return -1
 	}, str)
 }
+
+// AlphaNumericOnly returns str with all but unicode letters and digits removed, so "Ærø-2 (Ø)" gives "Ærø2Ø".
+func AlphaNumericOnly(str string) string {
+	return strings.Map(func(r rune) rune {
+		if IsAlphaNumeric(r) {
+			return r
+		}
+		return -1
+	}, str)
+}
+
+// IsAlphaNumeric returns true if r is a unicode letter or digit.
+func IsAlphaNumeric(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+

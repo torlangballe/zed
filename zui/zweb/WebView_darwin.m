@@ -1,4 +1,4 @@
-//go:build !js && zui && catalyst
+//go:build !js && zui
 
 #include <Cocoa/Cocoa.h>
 #include "WebKit/WebKit.h"

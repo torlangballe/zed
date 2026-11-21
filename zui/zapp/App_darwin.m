@@ -1,7 +1,6 @@
 // This file sets up a few minimum functions to run an app nativly on macs.
-// TODO: Use catalyst and make it work in iOS too?
 
-// +build !js,zui,catalyst
+// +build !js,zui
 
 #include <Cocoa/Cocoa.h>
 

@@ -1,4 +1,4 @@
-//go:build !js && zui && !catalyst
+//go:build !js && zui
 
 // https://github.com/golang/mobile/tree/master/app
 

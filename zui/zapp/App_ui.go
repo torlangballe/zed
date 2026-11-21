@@ -1,4 +1,4 @@
-//go:build zui && !catalyst
+//go:build zui
 
 package zapp
 

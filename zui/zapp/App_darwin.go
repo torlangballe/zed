@@ -1,6 +1,5 @@
 //go:build !js && !windows
 
-// && catalyst
 package zapp
 
 // void RunLoopRun();

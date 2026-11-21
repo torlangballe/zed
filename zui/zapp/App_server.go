@@ -2,7 +2,7 @@
 // serve a wasm app to a browser.
 // It is invoked with ServeZUIWasm (below), which uses a filesRedirector (below) instance to handle serving the wasm, html and assets.
 
-//go:build !js && !catalyst && server
+//go:build !js && server
 
 package zapp
 
