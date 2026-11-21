@@ -97,6 +97,7 @@ func init() {
 		}
 		return nil
 	}
+	zuiparts.ContainerOwnerFindViewWithNameFunc = ContainerOwnerFindViewWithName
 }
 
 func New(name string) *ContainerView {

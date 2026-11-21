@@ -19,6 +19,8 @@ Very long words follow here: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 Stream
 Bitrate`
 
+const testContextChars = 80 // max characters in Pre+Match+Post passed to MatchText
+
 // checkInvariants checks what must hold for every match: Index points at Match in text,
 // Pre and Post are the text right before/after it, within one line and the context limits.
 func checkInvariants(t *testing.T, matches []MatchedWord) {
@@ -31,7 +33,7 @@ func checkInvariants(t *testing.T, matches []MatchedWord) {
 		ztesting.Equal(t, pre != m.Pre, strings.TrimSpace(testText[:m.Index.Min-len(pre)]) != "", "Pre ellipsis if more before:", m.Pre)
 		ztesting.Equal(t, post != m.Post, strings.TrimSpace(testText[m.Index.Max+len(post):]) != "", "Post ellipsis if more after:", m.Post)
 		ztesting.Equal(t, strings.Contains(pre+post, "\n"), false, "context within one line:", m.Match)
-		ztesting.LessThan(t, len([]rune(pre+post)), max(0, matchContextChars-len([]rune(m.Match)))+1, "Pre+Match+Post chars:", m.Match)
+		ztesting.LessThan(t, len([]rune(pre+post)), max(0, testContextChars-len([]rune(m.Match)))+1, "Pre+Match+Post chars:", m.Match)
 		ztesting.GreaterThan(t, m.Score, 0.0, "positive score:", m.Match)
 		ztesting.LessThan(t, m.Score, 1.0+1e-9, "score <= 1:", m.Match)
 	}
@@ -55,7 +57,7 @@ func findMatch(matches []MatchedWord, match string) *MatchedWord {
 }
 
 func TestMatchTextPhrase(t *testing.T) {
-	matches := MatchText("stream bitrate", testText)
+	matches := MatchText("stream bitrate", testText, testContextChars)
 	checkInvariants(t, matches)
 
 	m := findMatch(matches, "Stream Bitrate")
@@ -74,7 +76,7 @@ func TestMatchTextPhrase(t *testing.T) {
 }
 
 func TestMatchTextAcrossWhitespace(t *testing.T) {
-	matches := MatchText("stream bitrate", testText)
+	matches := MatchText("stream bitrate", testText, testContextChars)
 	m := findMatch(matches, "Stream\nBitrate")
 	if m == nil {
 		t.Fatal("no phrase match across newline:", matchStrings(matches))
@@ -84,12 +86,12 @@ func TestMatchTextAcrossWhitespace(t *testing.T) {
 	ztesting.Equal(t, m.Post, "", "nothing after the match")
 
 	text := "set the stream  \t bitrate here"
-	matches = MatchText("  Stream   Bitrate ", text)
+	matches = MatchText("  Stream   Bitrate ", text, testContextChars)
 	ztesting.Equal(t, strings.Join(matchStrings(matches), "|"), strings.Join([]string{"stream  \t bitrate"}, "|"), "any whitespace run in text and searchText")
 }
 
 func TestMatchTextSingleWord(t *testing.T) {
-	matches := MatchText("bitrate", testText)
+	matches := MatchText("bitrate", testText, testContextChars)
 	checkInvariants(t, matches)
 	ztesting.Equal(t, len(matches), 4, "bitrate count:", matchStrings(matches))
 	for _, m := range matches {
@@ -99,7 +101,7 @@ func TestMatchTextSingleWord(t *testing.T) {
 }
 
 func TestMatchTextPrefix(t *testing.T) {
-	matches := MatchText("thresh", testText)
+	matches := MatchText("thresh", testText, testContextChars)
 	checkInvariants(t, matches)
 	ztesting.Equal(t, len(matches), 3, "thresh matches:", matchStrings(matches))
 	if m := findMatch(matches, "threshold"); m != nil {
@@ -113,7 +115,7 @@ func TestMatchTextPrefix(t *testing.T) {
 		t.Error("no prefix match for 'Thresholds':", matchStrings(matches))
 	}
 	// A phrase whose last word is a prefix:
-	m := findMatch(MatchText("stream bit", testText), "Stream Bitrate")
+	m := findMatch(MatchText("stream bit", testText, testContextChars), "Stream Bitrate")
 	if m == nil {
 		t.Fatal("no phrase prefix match")
 	}
@@ -133,7 +135,7 @@ func TestMatchTextShortStubWeighted(t *testing.T) {
 		{"j", "jitter", 1.0 / 6.0 * 1.0 / 4.0},
 		{"j", "j", 1},
 	} {
-		m := findMatch(MatchText(c.match, text), c.word)
+		m := findMatch(MatchText(c.match, text, testContextChars), c.word)
 		if m == nil {
 			t.Error("no match:", c.match, c.word)
 			continue
@@ -143,7 +145,7 @@ func TestMatchTextShortStubWeighted(t *testing.T) {
 }
 
 func TestMatchTextMisspelled(t *testing.T) {
-	matches := MatchText("thresold", testText)
+	matches := MatchText("thresold", testText, testContextChars)
 	checkInvariants(t, matches)
 	m := findMatch(matches, "threshold")
 	if m == nil {
@@ -153,38 +155,38 @@ func TestMatchTextMisspelled(t *testing.T) {
 	ztesting.LessThan(t, m.Score, 0.3, "fuzzy below prefix scores")
 
 	// The whole phrase is compared, so a misspelling in one word of a phrase matches:
-	m = findMatch(MatchText("strem bitrate", testText), "Stream Bitrate")
+	m = findMatch(MatchText("strem bitrate", testText, testContextChars), "Stream Bitrate")
 	if m == nil {
 		t.Fatal("no fuzzy phrase match")
 	}
 	ztesting.NearEqualF(t, m.Score, 0.3-1.0/13.0, "fuzzy phrase score")
 
-	ztesting.Equal(t, len(MatchText("latncy", testText)), 0, "short misspelling")
+	ztesting.Equal(t, len(MatchText("latncy", testText, testContextChars)), 0, "short misspelling")
 }
 
 func TestMatchTextNotMatching(t *testing.T) {
-	ztesting.Equal(t, len(MatchText("hold", testText)), 0, "no suffix matches")
-	ztesting.Equal(t, len(MatchText("bitrate stream", "the stream bitrate")), 0, "wrong order")
-	ztesting.Equal(t, len(MatchText("packet jitter", testText)), 0, "words present, but not as a phrase")
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText("stream", "upstream streams stream")), "|"), "streams|stream", "only prefixes")
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText("udp:1234", "use udp:1234, or udp:12345")), "|"), "udp:1234|udp:12345", "inner punctuation is part of the word")
+	ztesting.Equal(t, len(MatchText("hold", testText, testContextChars)), 0, "no suffix matches")
+	ztesting.Equal(t, len(MatchText("bitrate stream", "the stream bitrate", testContextChars)), 0, "wrong order")
+	ztesting.Equal(t, len(MatchText("packet jitter", testText, testContextChars)), 0, "words present, but not as a phrase")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText("stream", "upstream streams stream", testContextChars)), "|"), "streams|stream", "only prefixes")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText("udp:1234", "use udp:1234, or udp:12345", testContextChars)), "|"), "udp:1234|udp:12345", "inner punctuation is part of the word")
 }
 
 func TestMatchTextContextCharLimit(t *testing.T) {
-	matches := MatchText("monitoring", testText)
+	matches := MatchText("monitoring", testText, testContextChars)
 	checkInvariants(t, matches)
 	ztesting.Equal(t, len(matches), 1, "monitoring count")
 	if len(matches) == 1 {
-		ztesting.Equal(t, matches[0].Pre, matchEllipsis+strings.Repeat("a", (matchContextChars-len("monitoring"))/2-1)+" ", "Pre cut to half of what's left after Match, with ellipsis")
-		ztesting.Equal(t, matches[0].Post, " "+strings.Repeat("b", (matchContextChars-len("monitoring"))/2-1)+matchEllipsis, "Post cut to half of what's left after Match, with ellipsis")
+		ztesting.Equal(t, matches[0].Pre, matchEllipsis+strings.Repeat("a", (testContextChars-len("monitoring"))/2-1)+" ", "Pre cut to half of what's left after Match, with ellipsis")
+		ztesting.Equal(t, matches[0].Post, " "+strings.Repeat("b", (testContextChars-len("monitoring"))/2-1)+matchEllipsis, "Post cut to half of what's left after Match, with ellipsis")
 	}
 }
 
 func TestMatchTextNoMatch(t *testing.T) {
-	ztesting.Equal(t, len(MatchText("zebra", testText)), 0, "zebra")
-	ztesting.Equal(t, len(MatchText("", testText)), 0, "no search text")
-	ztesting.Equal(t, len(MatchText(" \t\n", testText)), 0, "only whitespace")
-	ztesting.Equal(t, len(MatchText("stream", "")), 0, "empty text")
+	ztesting.Equal(t, len(MatchText("zebra", testText, testContextChars)), 0, "zebra")
+	ztesting.Equal(t, len(MatchText("", testText, testContextChars)), 0, "no search text")
+	ztesting.Equal(t, len(MatchText(" \t\n", testText, testContextChars)), 0, "only whitespace")
+	ztesting.Equal(t, len(MatchText("stream", "", testContextChars)), 0, "empty text")
 }
 
 func checkAscendingNonOverlapping(t *testing.T, matches []MatchedWord) {
@@ -194,7 +196,7 @@ func checkAscendingNonOverlapping(t *testing.T, matches []MatchedWord) {
 }
 
 func TestMatchTextMultipleOccurrences(t *testing.T) {
-	matches := MatchText("stream", testText)
+	matches := MatchText("stream", testText, testContextChars)
 	checkInvariants(t, matches)
 	checkAscendingNonOverlapping(t, matches)
 	var full []MatchedWord
@@ -222,7 +224,7 @@ func TestMatchTextMultipleOccurrences(t *testing.T) {
 
 func TestMatchTextAdjacentRepeats(t *testing.T) {
 	text := "an alarm alarm alarm here"
-	matches := MatchText("alarm", text)
+	matches := MatchText("alarm", text, testContextChars)
 	ztesting.Equal(t, len(matches), 3, "each repeat is its own match:", matchStrings(matches))
 	checkAscendingNonOverlapping(t, matches)
 	want := []struct {
@@ -246,7 +248,7 @@ func TestMatchTextAdjacentRepeats(t *testing.T) {
 
 func TestMatchTextRepeatedPhrase(t *testing.T) {
 	text := "stream bitrate stream bitrate\nthe stream bitrate again"
-	matches := MatchText("stream bitrate", text)
+	matches := MatchText("stream bitrate", text, testContextChars)
 	ztesting.Equal(t, strings.Join(matchStrings(matches), "|"), strings.Join([]string{"stream bitrate", "stream bitrate", "stream bitrate"}, "|"), "phrase repeats")
 	checkAscendingNonOverlapping(t, matches)
 	if len(matches) == 3 {
@@ -258,7 +260,7 @@ func TestMatchTextRepeatedPhrase(t *testing.T) {
 
 func TestMatchTextPunctuation(t *testing.T) {
 	text := "See (Stream Bitrate). Then: bitrate, \"alarm\"! -- done"
-	matches := MatchText("stream bitrate", text)
+	matches := MatchText("stream bitrate", text, testContextChars)
 	ztesting.Equal(t, len(matches), 1, "matches:", matchStrings(matches))
 	if len(matches) == 1 {
 		m := matches[0]
@@ -267,23 +269,23 @@ func TestMatchTextPunctuation(t *testing.T) {
 		ztesting.Equal(t, m.Post, `). Then: bitrate, "alarm"! -- done`, "Post keeps punctuation")
 		ztesting.Equal(t, text[m.Index.Min:m.Index.Max], m.Match, "Index")
 	}
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText("alarm", text)), "|"), "alarm", "quotes trimmed from text")
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText(`"alarm"`, text)), "|"), "alarm", "quotes trimmed from searchText")
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText("bitrate).", text)), "|"), "Bitrate|bitrate", "punctuation trimmed from searchText")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText("alarm", text, testContextChars)), "|"), "alarm", "quotes trimmed from text")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText(`"alarm"`, text, testContextChars)), "|"), "alarm", "quotes trimmed from searchText")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText("bitrate).", text, testContextChars)), "|"), "Bitrate|bitrate", "punctuation trimmed from searchText")
 }
 
 func TestMatchTextNonASCII(t *testing.T) {
 	text := "Støyen på kanalen er høy. Strøm og STØY. Strømmåling"
-	matches := MatchText("støy", text)
+	matches := MatchText("støy", text, testContextChars)
 	ztesting.Equal(t, strings.Join(matchStrings(matches), "|"), "Støyen|STØY", "case-insensitive non-ASCII")
 	if len(matches) == 2 {
 		ztesting.NearEqualF(t, matches[0].Score, 4.0/6.0, "prefix score in letters (bytes would give 5/7)")
 		ztesting.Equal(t, matches[1].Score, 1.0, "full score")
 	}
-	ztesting.Equal(t, strings.Join(matchStrings(MatchText("på kanalen", text)), "|"), "på kanalen", "phrase with non-ASCII")
+	ztesting.Equal(t, strings.Join(matchStrings(MatchText("på kanalen", text, testContextChars)), "|"), "på kanalen", "phrase with non-ASCII")
 
 	// Misspelling: "strømmålimg" is 1 edit from "strømmåling", 11 letters (bytes would give 1/13).
-	m := findMatch(MatchText("strømmålimg", text), "Strømmåling")
+	m := findMatch(MatchText("strømmålimg", text, testContextChars), "Strømmåling")
 	if m == nil {
 		t.Fatal("no fuzzy match for 'Strømmåling'")
 	}
@@ -307,8 +309,8 @@ func TestFragmentsScore(t *testing.T) {
 	ztesting.GreaterThan(t, item(0.5, 0.1).FragmentsScore(), item(0.5).FragmentsScore(), "extra fragment raises score")
 
 	// From real MatchText results: found scores 1, not found 0.
-	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", testText)}).FragmentsScore(), 1.0, "found")
-	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", "audio levels")}).FragmentsScore(), 0.0, "not found")
+	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", testText, testContextChars)}).FragmentsScore(), 1.0, "found")
+	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", "audio levels", testContextChars)}).FragmentsScore(), 0.0, "not found")
 }
 
 func TestFragmentsScoreRanking(t *testing.T) {
@@ -320,12 +322,12 @@ func TestFragmentsScoreRanking(t *testing.T) {
 	}
 	var prev float64 = 2
 	for _, text := range texts {
-		score := (&SearchItem{Fragments: MatchText("stream bitrate", text)}).FragmentsScore()
+		score := (&SearchItem{Fragments: MatchText("stream bitrate", text, testContextChars)}).FragmentsScore()
 		ztesting.GreaterThan(t, score, 0.0, "has a score:", text)
 		ztesting.LessThan(t, score, prev, "ranks below previous:", text, score)
 		prev = score
 	}
-	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", "The bitrate of each stream")}).FragmentsScore(), 0.0, "words not as a phrase")
+	ztesting.Equal(t, (&SearchItem{Fragments: MatchText("stream bitrate", "The bitrate of each stream", testContextChars)}).FragmentsScore(), 0.0, "words not as a phrase")
 }
 
 func TestCalculateScore(t *testing.T) {

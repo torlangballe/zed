@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/torlangballe/zed/zutil/zmath"
@@ -16,6 +15,8 @@ import (
 )
 
 var Print bool
+
+const CrumbURLPrefix = "zcrumbs"
 
 type UIPartType string
 
@@ -37,6 +38,7 @@ type SearchItem struct {
 	DuplicateCount int
 	SkippedCount   int
 	Score          float64 // set by CalculateScore, from own Fragments and Children's Score
+	ContextChars   int     // max characters in Pre+Match+Post of matches, passed on to children by MakeChild
 }
 
 const (
@@ -89,17 +91,18 @@ func (s *SearchItem) CalculateScore() {
 func (s *SearchItem) MakeChild(searchText string, ptype UIPartType, title, crumb, text string, rtype reflect.Type, desc string, forceAdd bool) *SearchItem {
 	noTitleMatch := zstr.HasPrefix(title, "!", &title)
 	ci := &SearchItem{
-		Type:      ptype,
-		Crumb:     crumb,
-		Title:     title,
-		DebugType: rtype,
+		Type:         ptype,
+		Crumb:        crumb,
+		Title:        title,
+		DebugType:    rtype,
+		ContextChars: s.ContextChars,
 	}
 	if searchText != "" {
 		if title != "" && !noTitleMatch {
-			ci.TitleMatches = MatchText(searchText, title)
+			ci.TitleMatches = MatchText(searchText, title, s.ContextChars)
 		}
 		if text != "" && searchText != "" {
-			ci.Fragments = MatchText(searchText, text)
+			ci.Fragments = MatchText(searchText, text, s.ContextChars)
 			ci.FragmentsHash = hashFragments(ci.Fragments)
 		}
 	}
@@ -133,7 +136,7 @@ func (s *SearchItem) AddIfMatch(ci *SearchItem) {
 // searchText is compared as one phrase with each run of len(search words) words in text, across any whitespace
 // including newlines. Both are lowercased, with punctuation trimmed from each word, and words joined by single spaces.
 // Score is from matchWordScore for the whole phrase: 1 for exact, less for prefix or misspelled.
-// Overlapping runs only match where they score best.
+// Overlapping runs only match where they score best. Pre+Match+Post is at most contextChars runes, see makeMatchedWord.
 //
 //	searchText       text              matches (score)
 //	stream bitrate   Stream Bitrate    "Stream Bitrate" (1.00)  whole phrase
@@ -146,10 +149,11 @@ func (s *SearchItem) AddIfMatch(ci *SearchItem) {
 //	jit              jitter            "jitter" (0.38)  prefix 3/6, short stub * 3/4
 //	latncy           latency           none  misspellings need minFuzzyRunes
 //	stream           upstream          none  only prefixes match
-func MatchText(searchText, text string) []MatchedWord {
+func MatchText(searchText, text string, contextChars int) []MatchedWord {
+	notAlphaNumeric := func(r rune) bool { return !zstr.IsAlphaNumeric(r) }
 	var search []string
 	for w := range strings.FieldsSeq(searchText) {
-		w = strings.TrimFunc(w, isNotLetterOrDigit)
+		w = strings.TrimFunc(w, notAlphaNumeric)
 		if w != "" {
 			search = append(search, strings.ToLower(w))
 		}
@@ -164,8 +168,8 @@ func MatchText(searchText, text string) []MatchedWord {
 	var words []string
 	for _, o := range wordRegex.FindAllStringIndex(text, -1) {
 		w := text[o[0]:o[1]]
-		left := strings.TrimLeftFunc(w, isNotLetterOrDigit)
-		trimmed := strings.TrimRightFunc(left, isNotLetterOrDigit)
+		left := strings.TrimLeftFunc(w, notAlphaNumeric)
+		trimmed := strings.TrimRightFunc(left, notAlphaNumeric)
 		if trimmed == "" {
 			continue
 		}
@@ -194,7 +198,7 @@ func MatchText(searchText, text string) []MatchedWord {
 			}
 		}
 		if best {
-			matched = append(matched, makeMatchedWord(text, spans[i][0], spans[i+n-1][1], s))
+			matched = append(matched, makeMatchedWord(text, spans[i][0], spans[i+n-1][1], s, contextChars))
 			i += n - 1
 		}
 	}
@@ -207,6 +211,7 @@ func MatchText(searchText, text string) []MatchedWord {
 // least minFuzzyRunes long, as short words are too often a few edits from unrelated words. <= 0 means no match.
 // Lengths are in runes, so non-ASCII letters like ø count as one.
 func matchWordScore(word, match string) float64 {
+	const minFuzzyRunes = 8 // phrases shorter than this only match exactly or as a prefix, not as a misspelling
 	wordLen := utf8.RuneCountInString(word)
 	matchLen := utf8.RuneCountInString(match)
 	if strings.HasPrefix(word, match) {
@@ -223,15 +228,11 @@ func matchWordScore(word, match string) float64 {
 	return 0.3 - ratio
 }
 
-func isNotLetterOrDigit(r rune) bool {
-	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-}
-
 // makeMatchedWord makes a match of text[start:end].
-// Pre and Post are cut so Pre+Match+Post is at most matchContextChars runes, sharing what is left after Match
+// Pre and Post are cut so Pre+Match+Post is at most contextChars runes, sharing what is left after Match
 // (which is never cut) evenly, giving one side's unused share to the other. They stay within the line the
-// match starts/ends on. Pre and Post start/end with matchEllipsis if there is more non-space text before/after them.
-func makeMatchedWord(text string, start, end int, score float64) MatchedWord {
+// match starts/ends on. Pre and Post start/end with "…" if there is more non-space text before/after them.
+func makeMatchedWord(text string, start, end int, score float64, contextChars int) MatchedWord {
 	preStart := strings.LastIndex(text[:start], "\n") + 1
 	postEnd := len(text)
 	if i := strings.Index(text[end:], "\n"); i != -1 {
@@ -239,7 +240,7 @@ func makeMatchedWord(text string, start, end int, score float64) MatchedWord {
 	}
 	preRunes := []rune(text[preStart:start])
 	postRunes := []rune(text[end:postEnd])
-	budget := max(0, matchContextChars-utf8.RuneCountInString(text[start:end]))
+	budget := max(0, contextChars-utf8.RuneCountInString(text[start:end]))
 	preLen := min(len(preRunes), budget/2)
 	postLen := min(len(postRunes), budget-preLen)
 	preLen = min(len(preRunes), budget-postLen)
@@ -247,11 +248,11 @@ func makeMatchedWord(text string, start, end int, score float64) MatchedWord {
 	postEnd = end + len(string(postRunes[:postLen]))
 	pre := text[preStart:start]
 	if strings.TrimSpace(text[:preStart]) != "" {
-		pre = matchEllipsis + pre
+		pre = "…" + pre
 	}
 	post := text[end:postEnd]
 	if strings.TrimSpace(text[postEnd:]) != "" {
-		post += matchEllipsis
+		post += "…"
 	}
 	return MatchedWord{
 		Pre:   pre,
@@ -314,11 +315,5 @@ func (si *SearchItem) CollapseChildrenWithIdenticalFragments(cutoffLen int) {
 		si.Children = si.Children[:cutoffLen+1]
 	}
 }
-
-const (
-	minFuzzyRunes     = 8   // phrases shorter than this only match exactly or as a prefix, not as a misspelling
-	matchContextChars = 65  // max characters in Pre+Match+Post, not counting matchEllipsis. Match is never cut
-	matchEllipsis     = "…" // added to Pre/Post when they don't reach the start/end of the text
-)
 
 var wordRegex = regexp.MustCompile(`\S+`)

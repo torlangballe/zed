@@ -13,23 +13,15 @@ import (
 	"github.com/torlangballe/zed/zutil/zlog"
 )
 
-type GUIPartOpener interface {
-	OpenGUIFromPath(path string) bool
-}
-
 var (
-	PartOpener GUIPartOpener
-)
-
-var (
-	searchLock  sync.Mutex
-	isSearching bool
+	GUIRoot zview.View
 )
 
 // GetSearchItems searches root and its children for searchText.
 // Only one search runs at a time: a new one waits for the previous (normally cancelled) one to stop.
 // Cancel ctx to stop the search; a cancelled search returns nil.
-func GetSearchItems(ctx context.Context, searchText string, root zview.View) []*SearchItem {
+// contextChars is the max characters in Pre+Match+Post of each match.
+func GetSearchItems(ctx context.Context, searchText string, contextChars int, root zview.View) []*SearchItem {
 	searchLock.Lock()
 	defer searchLock.Unlock()
 	if ctx.Err() != nil {
@@ -38,7 +30,7 @@ func GetSearchItems(ctx context.Context, searchText string, root zview.View) []*
 	isSearching = true
 	defer func() { isSearching = false }()
 
-	parent := &SearchItem{}
+	parent := &SearchItem{ContextChars: contextChars}
 
 	adder, _ := root.(SearchItemsAdder)
 	zlog.Assert(adder != nil, reflect.TypeOf(root))
@@ -56,14 +48,10 @@ func IsGettingSearchItems() bool {
 	return isSearching
 }
 
-func AddedCrumbURLPrefix(crumbs string) string {
-	return "zcrumbs/" + crumbs
-}
-
 func PathsForView(v zview.View) (crumbs, readable string) {
+	crumbs = CrumbURLPrefix
 	pathsForView(v, &crumbs, &readable)
-	surl := AddedCrumbURLPrefix(crumbs)
-	return surl, readable
+	return crumbs, readable
 }
 
 func pathsForView(v zview.View, crumbs, readable *string) {
@@ -87,13 +75,43 @@ func pathsForView(v zview.View, crumbs, readable *string) {
 	} else {
 		s.Crumb = v.ObjectName()
 	}
+	parent := v.Native().Parent()
+	if parent == nil {
+		return // we bail even bore adding root crumb, as that shall be just /
+	}
 	crumb := url.PathEscape(s.Crumb) // escaped separately, so a / in a crumb doesn't split it
 	if *crumbs != "" {
 		crumb += "/" + *crumbs
 	}
 	*crumbs = crumb
-	parent := v.Native().Parent()
-	if parent != nil {
-		pathsForView(parent, crumbs, readable)
-	}
+	pathsForView(parent, crumbs, readable)
 }
+
+func FindChildWithCrumbs(root zview.View, crumbPath string) (child zview.View, crumbPathLeft string) {
+	if root == nil {
+		root = GUIRoot
+	}
+	view := root
+	parts := strings.Split(crumbPath, "/")
+	for i, part := range parts {
+		crumb, err := url.PathUnescape(part)
+		if err != nil {
+			crumb = part // badly escaped: use it as is
+		}
+		view, _ = ContainerOwnerFindViewWithNameFunc(view, crumb, false)
+		if view == nil {
+			return nil, strings.Join(parts[i+1:], "/")
+		}
+	}
+	return view, ""
+}
+
+func MakeViewAtCrumbPathVisible(crumbPath, markSeconds float64) error {
+	return nil
+}
+
+var (
+	searchLock                         sync.Mutex
+	isSearching                        bool
+	ContainerOwnerFindViewWithNameFunc func(view zview.View, name string, recursive bool) (zview.View, int)
+)

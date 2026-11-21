@@ -126,7 +126,7 @@ func (v *searchView) handleSearch(text string) {
 	go func() {
 		defer cancel()
 		arrangedTime := time.Now()
-		items := zuiparts.GetSearchItems(ctx, text, v.root)
+		items := zuiparts.GetSearchItems(ctx, text, 65, v.root)
 		v.rows = nil
 		v.addRowsForItems(ctx, "", "", items, &arrangedTime, 0)
 		v.ArrangeChildren()
@@ -150,7 +150,11 @@ func (v *searchView) addRowsForItems(ctx context.Context, readPath, crumbPath st
 		}
 		itemCrumbs := crumbPath
 		if item.Crumb != "" {
-			itemCrumbs = joinCrumbs(crumbPath, item.Crumb)
+			crumb := item.Crumb
+			if crumbPath == "" {
+				crumb = zuiparts.CrumbURLPrefix
+			}
+			itemCrumbs = joinCrumbs(crumbPath, crumb)
 		}
 		if item.DuplicateCount > dups {
 			dups = item.DuplicateCount
@@ -215,7 +219,7 @@ func makeSearchCell(row searchRow) zview.View {
 	s.SetSpacing(0)
 	pathLabel := makeSearchLabel(false, "")
 	pathLabel.SetStyledText(row.readPath)
-	surl := zuiparts.AddedCrumbURLPrefix(row.crumbPath)
+	surl := row.crumbPath
 	pathLabel.SetToolTip(surl)
 	s.Add(pathLabel, zgeo.TopLeft|zgeo.HorExpand)
 	if row.item.SkippedCount != 0 {
