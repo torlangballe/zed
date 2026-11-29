@@ -130,6 +130,7 @@ func (v *Label) SetMaxLines(max int) {
 		style.Set("word-break", "break-all")
 		style.Set("textOverflow", "clip")
 	}
+	setVerticalAlignment(v) // as it depends on v.wrap
 	// v.SetStyleForAllPlatforms("line-clamp", fmt.Sprint(max))
 }
 
@@ -141,7 +142,10 @@ func (v *Label) SetRect(r zgeo.Rect) {
 	v.NativeView.SetRect(r)
 }
 
+// SetTextAlignment sets the horizontal and vertical alignment of the text within the label.
+// Vertical alignment uses flex, which stops text-overflow ellipsis working, so it isn't done for WrapTailTruncate labels.
 func (v *Label) SetTextAlignment(a zgeo.Alignment) {
+	v.alignment = a
 	str := "left"
 	if a&zgeo.Right != 0 {
 		str = "right"
@@ -149,6 +153,29 @@ func (v *Label) SetTextAlignment(a zgeo.Alignment) {
 		str = "center"
 	}
 	v.JSStyle().Set("textAlign", str)
+	setVerticalAlignment(v)
+}
+
+// setVerticalAlignment applies the vertical part of v.alignment, or removes it if top, none or v truncates.
+func setVerticalAlignment(v *Label) {
+	style := v.JSStyle()
+	justify := ""
+	if v.wrap != ztextinfo.WrapTailTruncate && v.alignment&zgeo.Top == 0 {
+		if v.alignment&zgeo.Bottom != 0 {
+			justify = "flex-end"
+		} else if v.alignment&zgeo.VertCenter != 0 {
+			justify = "center"
+		}
+	}
+	if justify == "" {
+		style.Set("display", "")
+		style.Set("flexDirection", "")
+		style.Set("justifyContent", "")
+		return
+	}
+	style.Set("display", "flex")
+	style.Set("flexDirection", "column") // so justifyContent is vertical, and the text stretches across for textAlign
+	style.Set("justifyContent", justify)
 }
 
 func (v *Label) SetMargin(m zgeo.Rect) {

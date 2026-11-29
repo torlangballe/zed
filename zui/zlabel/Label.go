@@ -56,24 +56,6 @@ func NewLink(name, surl string, newWindow bool) *Label {
 	return v
 }
 
-// func (v *Label) UnmakeZAppLink() {
-// 	v.SetCursor(zcursor.Default)
-// 	ztextinfo.SetTextDecoration(&v.NativeView, ztextinfo.Decoration{})
-// 	v.SetPressedHandler("zapp-link", 0, nil)
-// }
-
-// func (v *Label) MakeZAppLink(path string) {
-// 	v.SetCursor(zcursor.Pointer)
-// 	ztextinfo.SetTextDecoration(&v.NativeView, ztextinfo.DecorationUnderlined)
-// 	v.SetPressedHandler("zapp-link", 0, func() {
-// 		path, readable := zuiparts.PathsForView(v)
-// 		if zuiparts.PartOpener != nil {
-// 			zuiparts.PartOpener.OpenGUIFromPath(path)
-// 		}
-// 		v.SetToolTip(readable)
-// 	})
-// }
-
 func (v *Label) GetToolTipAddition() string {
 	var str string
 	if !v.KeyboardShortcut.IsNull() {
