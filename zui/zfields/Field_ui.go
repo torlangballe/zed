@@ -20,19 +20,14 @@ type Widgeter interface {
 	// SetValue(view zview.View, val any)
 }
 
-// // ReadWidgeter is a Widgeter that also can return its value
-// type ReadWidgeter interface {
-// 	GetValue(view zview.View) any
-// }
-
 // SetupWidgeter is a Widgeter that also can setup its field before creation
 type SetupWidgeter interface {
 	SetupField(f *Field)
 }
 
-// type ChangedWidgeter interface {
-// 	SetChangeHandler(func())
-// }
+type FieldsTransformer interface { // Used on a struct shown with FieldView right before converting a struct to gui, to transform any fields. Not done at ForEach level
+	Transformations() map[string]reflect.Value
+}
 
 var (
 	widgeters      = map[string]Widgeter{}
@@ -107,7 +102,12 @@ func AddPlatonicFieldSearchItem(ctx context.Context, parent *zuiparts.SearchItem
 	parent.AddChild(searchText, ptype, title, finfo.Field.FieldName, "", finfo.StructField.Type, desc)
 }
 
-func AddSearchItemSForInfoWithValue(ctx context.Context, structure any, params FieldParameters, fields []Field, parent *zuiparts.SearchItem, searchText string) {
+func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params FieldParameters, fields []Field, parent *zuiparts.SearchItem, searchText string) {
+	transformations := map[string]reflect.Value{}
+	sft, _ := structure.(FieldsTransformer)
+	if sft != nil {
+		transformations = sft.Transformations()
+	}
 	ForEachField(structure, params, fields, func(each FieldInfo) bool {
 		if each.Field.HasFlag(FlagIsNotGUISearchable) {
 			return true
@@ -117,21 +117,25 @@ func AddSearchItemSForInfoWithValue(ctx context.Context, structure any, params F
 		if each.Field.IsStatic() {
 			ptype = zuiparts.EditableField
 		}
+		rval, got := transformations[each.Field.FieldName]
+		if !got {
+			rval = each.ReflectValue
+		}
 		var text string
-		uis, stringer := each.ReflectValue.Interface().(UIStringer)
+		uis, stringer := rval.Interface().(UIStringer)
 		if stringer {
 			text = uis.ZUIString(false)
-		} else if each.ReflectValue.Kind() == reflect.Slice {
+		} else if rval.Kind() == reflect.Slice {
 			// TODO: do it!
-		} else if each.ReflectValue.Kind() == reflect.Struct {
-			si := parent.MakeChild(searchText, ptype, labelTitle, each.Field.FieldName, "", each.ReflectValue.Type(), "", false)
-			AddSearchItemSForInfoWithValue(ctx, each.ReflectValue.Interface(), params, nil, si, searchText)
+		} else if rval.Kind() == reflect.Struct {
+			si := parent.MakeChild(searchText, ptype, labelTitle, each.Field.FieldName, "", rval.Type(), "", false)
+			AddSearchItemsForInfoWithValue(ctx, rval.Interface(), params, nil, si, searchText)
 			parent.AddIfMatch(si)
 			return true
 		} else {
-			text = each.ReflectValue.String()
+			text = rval.String()
 		}
-		parent.AddChild(searchText, zuiparts.NormalField, "!"+labelTitle, each.Field.FieldName, text, each.ReflectValue.Type(), "")
+		parent.AddChild(searchText, zuiparts.NormalField, "!"+labelTitle, each.Field.FieldName, text, rval.Type(), "")
 		return true
 	})
 }

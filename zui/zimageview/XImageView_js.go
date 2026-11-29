@@ -5,6 +5,7 @@ package zimageview
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"syscall/js"
 
 	"github.com/torlangballe/zed/zui/zcontainer"
@@ -144,5 +145,8 @@ func (v *XImageView) AddSearchItems(ctx context.Context, parent *zuiparts.Search
 	if !v.IsSearchable() {
 		return
 	}
-	zuiparts.AddSearchItemsIfAny(ctx, v.SubPart, parent, searchText, recursive)
+	// Own item with the view's name as crumb, so a SubPart's items (like a menu's) can be found under this view.
+	si := parent.MakeChild(searchText, zuiparts.FillerField, "", v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip(), !recursive)
+	zuiparts.AddSearchItemsIfAny(ctx, v.SubPart, si, searchText, recursive)
+	parent.AddIfMatch(si)
 }

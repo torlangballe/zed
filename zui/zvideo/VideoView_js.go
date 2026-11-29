@@ -127,7 +127,7 @@ func (v *VideoView) makeRenderCanvas() {
 	//			v.renderCanvas.context.Call("scale", scale, scale) // this must be AFTER SetElementRect, doesn't do anything!
 	v.Element.Call("appendChild", v.renderCanvas.JSElement())
 	v.renderCanvas.JSElement().Get("style").Set("visible", "hidden")
-	zview.SetElementRect(v.renderCanvas.JSElement(), zgeo.Rect{Size: v.StreamSize})
+	zdom.SetElementRect(v.renderCanvas.JSElement(), zgeo.Rect{Size: v.StreamSize})
 }
 
 func getMediaDevices() js.Value {

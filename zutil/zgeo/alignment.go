@@ -183,6 +183,30 @@ func (a Alignment) Only(vertical bool) Alignment {
 	return a.Subtracted(Vertical | VertExpand | VertShrink | VertOut)
 }
 
+// TrianglesForDir returns a triangle character pointing towards a's sides, which can be a corner like TopRight, or "" if none.
+func (a Alignment) TrianglesForDir() string {
+	top, bottom, left, right := a&Top != 0, a&Bottom != 0, a&Left != 0, a&Right != 0
+	switch {
+	case top && left:
+		return "◤"
+	case top && right:
+		return "◥"
+	case bottom && left:
+		return "◣"
+	case bottom && right:
+		return "◢"
+	case top:
+		return "▲"
+	case bottom:
+		return "▼"
+	case left:
+		return "◀"
+	case right:
+		return "▶"
+	}
+	return ""
+}
+
 func (a Alignment) Union(b Alignment) Alignment {
 	return a | b
 }

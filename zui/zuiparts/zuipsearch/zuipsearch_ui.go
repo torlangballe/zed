@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/torlangballe/zed/zui/zanimation"
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zgridlist"
 	"github.com/torlangballe/zed/zui/zimageview"
@@ -21,6 +22,9 @@ import (
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
+	"github.com/torlangballe/zed/zutil/zlog"
+	"github.com/torlangballe/zed/zutil/zmath"
+	"github.com/torlangballe/zed/zutil/zstr"
 )
 
 type searchView struct {
@@ -32,6 +36,7 @@ type searchView struct {
 	rows        []searchRow // what list shows, cell id is index in rows
 	root        zview.View
 	cancel      context.CancelFunc // cancels the search in progress
+	searchText  string             // the text rows are results for
 }
 
 type searchRow struct {
@@ -45,12 +50,17 @@ type PartsSearchIcon struct {
 	root zview.View
 }
 
+// hoverOverlay outlines the view found for the hovered row. It's a free cell in zuiparts.GUIRoot,
+// added on the first hover over a row and then reused, placed with SetRect, as its AlignmentNone cell isn't arranged.
+// It's hidden when hovering out of the rows, and removed when the search view is removed.
+var hoverOverlay *zlabel.Label
+
 func NewPartsSearchIcon(root zview.View) *PartsSearchIcon {
 	v := &PartsSearchIcon{}
 	v.root = root
 	v.XImageView.Init(v, "zuipart-search:", "images/zcore/magnifier.png", zgeo.SizeBoth(18))
 	v.SetPressedHandler("", 0, func() {
-		OpenSearchWindow(root)
+		OpenSearchWindow(root, "")
 	})
 	return v
 }
@@ -72,12 +82,15 @@ func newSearchView(root zview.View) *searchView {
 
 	v.SearchField = ztext.NewSearchField(ztext.Style{}, 15, false)
 	v.SearchField.SetValueHandler("", func(edited bool) {
-		v.handleSearch(v.SearchField.Text())
+		removeHoverOverlay()
+		text := v.SearchField.Text()
+		// if strings.TrimSpace(text) == "" {
+		// }
+		v.handleSearch(text)
 	})
 	bar.Add(v.SearchField, zgeo.CenterLeft|zgeo.HorExpand)
 
 	v.activity = zwidgets.NewActivityView(zgeo.SizeNull)
-	v.activity.Start()
 	bar.Add(v.activity, zgeo.CenterRight)
 
 	v.list = zgridlist.NewView("list")
@@ -97,14 +110,148 @@ func newSearchView(root zview.View) *searchView {
 		}
 		return lineHeight * 2
 	}
-
+	v.list.HandleHoverOverFunc = v.handleHover
+	v.list.HandleReturnInRow = v.handleReturnInRow
 	v.Add(v.list, zgeo.TopLeft|zgeo.Expand)
+	v.AddOnRemoveFunc(removeHoverOverlay)
 
 	return v
 }
 
+func (v *searchView) handleHover(id string) {
+	i, err := strconv.Atoi(id)
+	if err != nil || i >= len(v.rows) { // id is "" when hovering out of a cell
+		hideHoverOverlay()
+		return
+	}
+	row := v.rows[i]
+	// FindChildWithCrumbs doesn't navigate, so it stops at e.g. an unselected tab or a row without a cell.
+	view, crumbsLeft, dir := zuiparts.FindChildWithCrumbs(nil, row.crumbPath)
+	if view == nil {
+		hideHoverOverlay()
+		return
+	}
+	zlog.Info("HoverFind:", view.Native().Hierarchy(), crumbsLeft, dir)
+	var text string
+	if crumbsLeft != "" {
+		text = "⋮" // the match is further in, in something not shown, like an unselected tab
+	}
+	showHoverOverlay(view, text, dir)
+}
+
+// showHoverOverlay places hoverOverlay over view with text, creating it and adding it to zuiparts.GUIRoot first if needed.
+// If dir has a side set, the match is a child of view out of sight in that direction, and the overlay is instead
+// a hoverArrowStripSize strip at that edge of view, with triangles pointing that way.
+func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
+	const hoverArrowStripSize = 40
+	root := zuiparts.GUIRoot
+	adder, _ := root.(zcontainer.AdvancedAdder)
+	if adder == nil {
+		return
+	}
+	if hoverOverlay == nil {
+		hoverOverlay = zlabel.New("")
+		hoverOverlay.SetObjectName("search-hover-overlay")
+		hoverOverlay.SetInteractive(false) // so it doesn't take the pointer from what's under it
+		hoverOverlay.SetSearchable(false)
+		hoverOverlay.SetColor(zgeo.ColorYellow)
+		hoverOverlay.OutsideDropStroke(2, zgeo.ColorBlack) // black outline so the yellow text reads on any background
+		// 2px black, 3px yellow, 2px black, inside the overlay's rect, as inset shadows; earlier ones are drawn on top.
+		// The overlay is 7 pixels bigger than the view on each side, so the lines are outside it.
+		hoverOverlay.SetJSStyle("boxShadow", "inset 0 0 0 2px black, inset 0 0 0 5px "+zgeo.ColorYellow.Hex()+", inset 0 0 0 7px black")
+		hoverOverlay.SetCorner(8)
+		hoverOverlay.SetJSStyle("boxSizing", "border-box") // so the margin (CSS padding) is inside the rect, not added to it
+		adder.AddAdvanced(hoverOverlay, zgeo.AlignmentNone, zgeo.RectNull, zgeo.SizeNull, -1, true)
+	}
+	// AbsoluteRect is in window coordinates; the overlay is placed in root's scrolled content.
+	hoverOverlay.SetTextAlignment(zgeo.BottomRight)
+	r := view.Native().AbsoluteRect()
+	rootAbs := root.Native().AbsoluteRect()
+	r.Pos = r.Pos.Minus(rootAbs.Pos).Plus(root.Native().ContentOffset())
+	visibleRect := zgeo.Rect{Pos: root.Native().ContentOffset(), Size: rootAbs.Size} // root's visible area, in its content
+	r = r.ExpandedD(7).Intersected(visibleRect)
+	arrow := dir.TrianglesForDir()
+	if arrow != "" {
+		text = arrow
+		// A strip at the edge of view towards the child, with triangles. Corners go in a top/bottom strip.
+		switch {
+		case dir&zgeo.Top != 0:
+			r.SetMaxY(r.Min().Y + hoverArrowStripSize)
+		case dir&zgeo.Bottom != 0:
+			r.SetMinY(r.Max().Y - hoverArrowStripSize)
+		case dir&zgeo.Left != 0:
+			r.SetMaxX(r.Min().X + hoverArrowStripSize)
+		case dir&zgeo.Right != 0:
+			r.SetMinX(r.Max().X - hoverArrowStripSize)
+		}
+		hoverOverlay.SetTextAlignment(zgeo.Center)
+	}
+	hoverOverlay.SetFont(zgeo.FontNice(zgeo.FontDefaultSize*2, zgeo.FontStyleNormal))
+	hoverOverlay.SetMargin(zgeo.RectFromMarginSize(zgeo.SizeBoth(4)))
+	hoverOverlay.SetText(text)
+	animateHoverOverlayTo(r)
+	hoverOverlay.Show(true)
+}
+
+// animateHoverOverlayTo moves hoverOverlay from where it is to r, or just sets it if hidden or not placed yet.
+func animateHoverOverlayTo(r zgeo.Rect) {
+	const hoverAnimationSecs = 0.2
+	hoverAnimationCount++
+	start := hoverOverlay.Rect()
+	if !hoverOverlay.IsShown() || start.IsNull() {
+		hoverOverlay.SetRect(r)
+		return
+	}
+	count := hoverAnimationCount
+	zanimation.Animate(hoverOverlay, hoverAnimationSecs, func(t float64) bool {
+		if count != hoverAnimationCount || hoverOverlay == nil {
+			return false
+		}
+		if t == -1 { // done
+			hoverOverlay.SetRect(r)
+			return false
+		}
+		var ar zgeo.Rect
+		ar.Pos.X = zmath.EaseInOutInterpolate(start.Pos.X, r.Pos.X, t)
+		ar.Pos.Y = zmath.EaseInOutInterpolate(start.Pos.Y, r.Pos.Y, t)
+		ar.Size.W = zmath.EaseInOutInterpolate(start.Size.W, r.Size.W, t)
+		ar.Size.H = zmath.EaseInOutInterpolate(start.Size.H, r.Size.H, t)
+		hoverOverlay.SetRect(ar)
+		return true
+	})
+}
+
+func hideHoverOverlay() {
+	hoverAnimationCount++ // stops any animation in progress
+	if hoverOverlay != nil {
+		hoverOverlay.Show(false)
+	}
+}
+
+// removeHoverOverlay removes hoverOverlay from zuiparts.GUIRoot, if added.
+func removeHoverOverlay() {
+	if hoverOverlay == nil {
+		return
+	}
+	remover, _ := zuiparts.GUIRoot.(interface {
+		RemoveChild(subView zview.View, callRemoveFuncs bool)
+	})
+	if remover != nil {
+		remover.RemoveChild(hoverOverlay, true)
+	}
+	hoverOverlay = nil
+}
+
 func (v *searchView) handleBack() {
 
+}
+
+func (v *searchView) handleReturnInRow(id string) {
+	i, _ := strconv.Atoi(id)
+	row := v.rows[i]
+	gotoViewInCrumbPath(row.crumbPath, v.searchText, func(zview.View, error) {
+		v.handleHover(id)
+	})
 }
 
 // cancelSearch cancels the search in progress, if any.
@@ -118,11 +265,13 @@ func (v *searchView) cancelSearch() {
 // handleSearch cancels any search in progress and starts a new one for text.
 func (v *searchView) handleSearch(text string) {
 	v.cancelSearch()
+	v.searchText = text
 	v.rows = nil
 	v.list.RecreateCells = true // cell ids are row indexes, so old cells would show old rows
 	v.ArrangeChildren()
 	ctx, cancel := context.WithCancel(context.Background())
 	v.cancel = cancel
+	v.activity.Start()
 	go func() {
 		defer cancel()
 		arrangedTime := time.Now()
@@ -130,6 +279,7 @@ func (v *searchView) handleSearch(text string) {
 		v.rows = nil
 		v.addRowsForItems(ctx, "", "", items, &arrangedTime, 0)
 		v.ArrangeChildren()
+		v.activity.Stop()
 	}()
 }
 
@@ -144,29 +294,25 @@ func (v *searchView) addRowsForItems(ctx context.Context, readPath, crumbPath st
 		}
 		itemPath := readPath
 		if len(item.TitleMatches) != 0 {
-			itemPath = joinPath(readPath, styledTitle(item))
+			itemPath = zstr.Concat("/", readPath, styledTitle(item))
 		} else if item.Title != "" {
-			itemPath = joinPath(readPath, html.EscapeString(item.Title))
+			itemPath = zstr.Concat("/", readPath, html.EscapeString(item.Title))
 		}
-		itemCrumbs := crumbPath
-		if item.Crumb != "" {
-			crumb := item.Crumb
-			if crumbPath == "" {
-				crumb = zuiparts.CrumbURLPrefix
-			}
-			itemCrumbs = joinCrumbs(crumbPath, crumb)
+		itemCrumb := crumbPath
+		if itemCrumb == "" {
+			itemCrumb = zuiparts.CrumbURLPrefix
+		} else if item.Crumb != "" {
+			itemCrumb = zstr.Concat("/", itemCrumb, url.PathEscape(item.Crumb))
 		}
-		if item.DuplicateCount > dups {
-			dups = item.DuplicateCount
-		}
+		itemDups := max(dups, item.DuplicateCount)
 		if len(item.Children) != 0 {
-			v.addRowsForItems(ctx, itemPath, itemCrumbs, item.Children, arrangedTime, item.DuplicateCount)
+			v.addRowsForItems(ctx, itemPath, itemCrumb, item.Children, arrangedTime, item.DuplicateCount)
 			if item.SkippedCount == 0 {
 				continue
 			}
 		}
-		row := searchRow{readPath: itemPath, crumbPath: itemCrumbs, item: item}
-		row.item.DuplicateCount = dups
+		row := searchRow{readPath: itemPath, crumbPath: itemCrumb, item: item}
+		row.item.DuplicateCount = itemDups
 		v.rows = append(v.rows, row)
 		if time.Since(*arrangedTime) >= time.Second {
 			v.ArrangeChildren()
@@ -197,20 +343,8 @@ func styledTitle(item *zuiparts.SearchItem) string {
 	return str + html.EscapeString(item.Title[pos:])
 }
 
-func joinPath(path, title string) string {
-	if path == "" {
-		return title
-	}
-	return path + " / " + title
-}
-
-// joinCrumbs adds crumb to path, path-escaped so a / in it doesn't split it.
-func joinCrumbs(path, crumb string) string {
-	crumb = url.PathEscape(crumb)
-	if path == "" {
-		return crumb
-	}
-	return path + "/" + crumb
+func gotoViewInCrumbPath(crumbPath, searchText string, got func(zview.View, error)) {
+	zuiparts.MakeViewAtCrumbPathVisible(nil, crumbPath, searchText, 1, got)
 }
 
 // makeSearchCell makes a cell with the row's path above its best matching fragment's text, if any, with the match in bold.
@@ -247,30 +381,28 @@ func makeSearchCell(row searchRow) zview.View {
 	return s
 }
 
-func OpenSearchWindow(root zview.View) {
+// OpenSearchWindow shows a search view for root. If text isn't empty, it's set in the search field and searched for.
+func OpenSearchWindow(root zview.View, text string) {
 	v := newSearchView(root)
-	// att := zpresent.ModalPopupAttributes()
-	// 	center := v.AbsoluteRect().Center()
-	// 	att.Pos = &center
-	// }
 	att := zpresent.Attributes{}
 	att.ID = "zuiparts"
 	att.Alignment = zgeo.TopRight | zgeo.HorOut | zgeo.VertExpand | zgeo.VertShrink
 	att.RelativeToWindow = zwindow.FromNativeView(root.Native())
+	if att.RelativeToWindow != nil {
+		att.RelativeToWindow.AddFocusHandler(v, true, hideHoverOverlay) // v owns it, so it's removed with v
+	}
 	att.FocusView = v.SearchField.TextView
-	// att.FocusView = v.grid.Grid
-	// att.Options.Alignment = zgeo.TopLeft | zgeo.BottomRight | zgeo.Out
 	att.PresentedFunc = func(win *zwindow.Window) {
-		// if done != nil {
-		// 	done()
-		// }
+		if text != "" {
+			v.SearchField.SetText(text)
+			v.handleSearch(text)
+		}
 	}
 	att.ClosedFunc = func(dismissed bool) {
 		v.cancelSearch()
-		// zlog.Info("Events View dismissed")
-		// v.repeater.Stop()
-		// v.repeater = nil // we set it do nil so we can check when filling events returns from get
 	}
-	// att.TitledMargin = zgeo.RectFromXY2(zstyle.DefaultRowLeftMargin, 0, 0, 0)
 	zpresent.PresentView(v, att)
 }
+
+// hoverAnimationCount is increased for each new position of hoverOverlay, or when hiding it, so an animation in progress sees it's outdated and stops.
+var hoverAnimationCount int

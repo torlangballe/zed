@@ -15,9 +15,11 @@ import (
 	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/zuiparts"
+	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zweb"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
+	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zmarkdown"
 	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztimer"
@@ -32,6 +34,12 @@ type DocumentationIconView struct {
 	Modal   bool
 }
 
+type DocumentationView struct {
+	zcontainer.StackView
+	WebView *zweb.WebView
+	// OldContentHash int64 -- what is this?
+}
+
 var (
 	DocumentationDefaultIconColor = zstyle.GrayCur(0.9, 0.5)
 	DocumentationViewDefaultModal = false
@@ -39,7 +47,7 @@ var (
 	DocumentationCookieMap        map[string]string
 )
 
-func DocumentationIconViewNew(docPath string) *DocumentationIconView {
+func DocumentationIconViewNew(docPath, anchor string) *DocumentationIconView {
 	v := &DocumentationIconView{}
 	v.XImageView.Init(v, "doc", "images/zcore/docs-icon.png", zgeo.SizeBoth(20))
 	v.SetColor(DocumentationDefaultIconColor())
@@ -51,15 +59,22 @@ func DocumentationIconViewNew(docPath string) *DocumentationIconView {
 		// attr := PresentViewAttributes{}
 		// PresentView(editor, attr, func(win *Window) {
 		// }, nil)
-		DocumentationViewPresent(docPath, v.Modal) // go
+		DocumentationViewPresent(docPath, anchor, "", v.Modal, nil) // go
 	})
 	return v
 }
 
-type DocumentationView struct {
-	zcontainer.StackView
-	WebView *zweb.WebView
-	// OldContentHash int64 -- what is this?
+func (v *DocumentationIconView) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
+	if !v.IsSearchable() {
+		return
+	}
+	// doc := zuiparts.ExtractCrumb(&crumbPath)
+	// if doc != v.docPath {
+	// 	zlog.Error("DocumentationIconView.NavigateWithin got wrong doc:", doc, "!=", v.docPath)
+	// 	return
+	// }
+	header := zuiparts.ExtractCrumb(&crumbPath)
+	DocumentationViewPresent(v.docPath, header, searchText, false, nil)
 }
 
 func (v *DocumentationView) handleURLChange(surl, oldURL string) {
@@ -119,8 +134,9 @@ func DocumentationViewNew(minSize zgeo.Size) *DocumentationView {
 
 // }
 
-func DocumentationViewPresent(path string, modal bool) error {
-	path = zapp.MakeMarkdownURL(path, false)
+func DocumentationViewPresent(doc, anchor, highlight string, modal bool, done func()) error {
+	path := zapp.MakeMarkdownURL(doc, anchor, highlight, false)
+	zlog.Info("DocPresent:", path)
 	if DocumentationShowInBrowser {
 		opts := zwindow.Options{
 			URL: path,
@@ -154,6 +170,9 @@ func DocumentationViewPresent(path string, modal bool) error {
 				v.WebView.SetURL(path)
 			})
 		}
+		if done != nil {
+			done()
+		}
 	}
 	zpresent.PresentView(v, attr)
 	return nil
@@ -172,7 +191,6 @@ func (v *DocumentationIconView) AddSearchItems(ctx context.Context, parent *zuip
 		crumb := zmarkdown.HeaderToAnchorID(header)
 		si.AddChild(searchText, zuiparts.Documentation, header, crumb, kv.Value, reflect.TypeOf(kv), "")
 	}
-	// zlog.Info("Doc.AddSearch:", v.docPath, got)
 	parent.AddIfMatch(si)
 
 }

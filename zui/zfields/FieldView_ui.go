@@ -105,6 +105,8 @@ type FieldViewOwner interface {
 	GetFieldView() *FieldView
 }
 
+const searchLabelCrumb = "label" // crumb after a field's crumb if only its title matched, to find its label
+
 var (
 	fieldViewEdited         = map[string]time.Time{}
 	textFilters             = map[string]func(string) string{}
@@ -209,7 +211,8 @@ func (fv *FieldView) ClearEditedRecently() {
 
 func maybeAddDocToHeader(f *Field, header *zcontainer.StackView) {
 	if header != nil && f.HasFlag(FlagIsDocumentation) && f.Path != "" {
-		help := zwidgets.DocumentationIconViewNew(f.Path)
+		doc, anchor := zstr.SplitInTwo(f.Path, "#")
+		help := zwidgets.DocumentationIconViewNew(doc, anchor)
 		header.Add(help, zgeo.CenterRight)
 	}
 }
@@ -313,7 +316,7 @@ func (v *FieldView) FindNamedViewOrInLabelized(name string, f *Field) (view, lab
 				view, _ = s.FindViewWithName(name, false)
 				if view != nil {
 					view = findViewWithinStack(f, name, view)
-					label, _ = s.FindViewWithName("$labelize.label."+name, false)
+					label, _ = s.FindViewWithName(zguiutil.LabelizeLabelPrefix+name, false)
 					return view, label, s
 				}
 			}
@@ -1478,11 +1481,12 @@ func (v *FieldView) makeText(rval reflect.Value, f *Field, noUpdate bool) zview.
 		var label *zlabel.Label
 		// zlog.Info("LABEL1:", f.FieldName, f.Rows, str)
 		if f.HasFlag(FlagIsDocumentation) {
-			surl := ReplaceDoubleSquiggliesWithFields(v, f, f.Path)
+			replaced := ReplaceDoubleSquiggliesWithFields(v, f, f.Path)
+			surl, anchor := zstr.SplitInTwo(replaced, "#")
 			label = zlabel.New(str)
 			ztextinfo.SetTextDecoration(label, ztextinfo.DecorationUnderlined)
 			label.SetPressedHandler("zfield.DocPressed", zkeyboard.ModifierNone, func() {
-				go zwidgets.DocumentationViewPresent(surl, false)
+				go zwidgets.DocumentationViewPresent(surl, anchor, "", false, nil)
 			})
 		} else {
 			surl := ReplaceDoubleSquiggliesWithFields(v, f, f.Path)
@@ -1594,8 +1598,9 @@ func setDocumentationLink(label *zlabel.Label, rval reflect.Value) {
 	if !isDoc {
 		return
 	}
+	var anchor string
 	str := string(link)
-	str = zstr.HeadUntil(str, "#")
+	str = zstr.HeadUntilWithRest(str, "#", &anchor)
 	if zstr.HasSuffix(str, ".md", &str) {
 		str = strings.Replace(str, "_", " ", -1)
 		str = zstr.TitledWords(str)
@@ -1608,7 +1613,7 @@ func setDocumentationLink(label *zlabel.Label, rval reflect.Value) {
 	label.SetColor(col)
 	// zlog.Info("DOC:", str, link)
 	label.SetPressedHandler("", 0, func() {
-		zwidgets.DocumentationViewPresent(string(link), zwidgets.DocumentationViewDefaultModal)
+		zwidgets.DocumentationViewPresent(string(link), anchor, "", zwidgets.DocumentationViewDefaultModal, nil)
 	})
 }
 
@@ -2816,25 +2821,64 @@ func (v *FieldView) CreateStoreKeyForField(f *Field, name string) string {
 	return zstr.Concat("/", h, name)
 }
 
-func (v *FieldView) OpenGUIFromPath(path string) bool {
-	// fieldName := parts[0].PathStub
-	// child, _, _ := v.FindNamedViewOrInLabelized(fieldName, nil)
-	// if child != nil {
-	// 	if len(parts) == 1 {
-	// 		old := v.BGColor()
-	// 		child.SetBGColor(zgeo.ColorYellow)
-	// 		child.Native().Focus(true)
-	// 		ztimer.StartIn(1.2, func() {
-	// 			child.SetBGColor(old)
-	// 		})
-	// 		return true
-	// 	}
-	// 	o, _ := child.(zuiparts.GUIPartOpener)
-	// 	if o != nil {
-	// 		return o.OpenGUIFromPath(parts[1:])
-	// 	}
-	// }
-	return false
+
+// FindChildWithCrumbs finds the view of the field named by the first crumb in crumbPath, also when it is in a
+// $labelize. stack, as AddSearchItems uses field names as crumbs. If the next crumb is searchLabelCrumb, it
+// finds the field's label instead, and if zuiparts.TipCrumb, its description label, or label if no description.
+// Other children are found by name, like the default lookup does.
+func (v *FieldView) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	crumbPathLeft = crumbPath
+	crumb := zuiparts.ExtractCrumb(&crumbPathLeft)
+	f := v.FindFieldWithFieldName(crumb)
+	if f != nil {
+		view, label, labelStack := v.FindNamedViewOrInLabelized(crumb, f)
+		if view != nil {
+			rest := crumbPathLeft
+			switch zuiparts.ExtractCrumb(&rest) {
+			case searchLabelCrumb:
+				if label != nil {
+					return label, rest, zgeo.AlignmentNone
+				}
+			case zuiparts.TipCrumb: // the description, shown under the label with FlagLabelizeWithDescriptions
+				if labelStack != nil {
+					desc, _ := labelStack.(*zcontainer.StackView).FindViewWithName(zguiutil.LabelizeDescName, false)
+					if desc != nil {
+						return desc, rest, zgeo.AlignmentNone
+					}
+				}
+				if label != nil { // the description is the tooltip of the label's stack
+					return label, rest, zgeo.AlignmentNone
+				}
+			}
+			return view, zuiparts.ExtractOwnCrumb(view, crumbPathLeft), zgeo.AlignmentNone // the field's view may add its own crumb after the field's
+		}
+	}
+	for _, c := range (v.View.(zcontainer.ChildrenOwner)).GetChildren(false) {
+		if c.ObjectName() == crumb {
+			return c, crumbPathLeft, zgeo.AlignmentNone
+		}
+	}
+	return nil, crumbPath, zgeo.AlignmentNone
+}
+
+// splitFieldSearchItem gives fi a child for each kind of match, label, value and tip (description) in that order,
+// so each is a row in the search results; a row is only made for items without children.
+// The label child has searchLabelCrumb so FindChildWithCrumbs finds the label, the value child no crumb so the
+// value view is found. If only the value matched, fi is left as is.
+func splitFieldSearchItem(fi *zuiparts.SearchItem, label zview.View) {
+	tips := fi.Children // MakeChild adds a tip child if desc matched
+	fi.Children = nil
+	if label != nil && len(fi.TitleMatches) != 0 {
+		fi.MakeChild("", zuiparts.FillerField, "", searchLabelCrumb, "", reflect.TypeOf(label), "", true)
+	}
+	if len(fi.Fragments) != 0 && (len(fi.Children) != 0 || len(tips) != 0) {
+		vi := fi.MakeChild("", zuiparts.FillerField, "", "", "", fi.DebugType, "", true)
+		vi.Fragments, vi.FragmentsHash = fi.Fragments, fi.FragmentsHash
+		fi.Fragments = nil
+		vi.CalculateScore()
+	}
+	fi.Children = append(fi.Children, tips...)
+	fi.CalculateScore()
 }
 
 func (v *FieldView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
@@ -2853,7 +2897,7 @@ func (v *FieldView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchI
 		if each.Field.HasFlag(FlagIsNotGUISearchable) {
 			return true
 		}
-		view, _, _ := v.FindNamedViewOrInLabelized(each.Field.FieldName, each.Field)
+		view, label, _ := v.FindNamedViewOrInLabelized(each.Field.FieldName, each.Field)
 		var labelTitle string
 		if view == nil {
 			return true
@@ -2878,6 +2922,7 @@ func (v *FieldView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchI
 		// 	zlog.Info("AddSSL:", labelTitle, text, each.Field.Description)
 		// }
 		fi := si.MakeChild(searchText, ptype, labelTitle, each.Field.FieldName, text, each.ReflectValue.Type(), each.Field.Description, false)
+		splitFieldSearchItem(fi, label)
 		if !textOwner {
 			zuiparts.AddSearchItemsIfAny(ctx, view, fi, searchText, recursive)
 		}

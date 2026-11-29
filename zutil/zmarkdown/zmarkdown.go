@@ -7,9 +7,14 @@ import (
 	"github.com/torlangballe/zed/zutil/zstr"
 )
 
+const FirstHighlightAnchorID = "zhighlight" // id of the first <mark> when converting with a highlight, to scroll to it
+
 func HeaderToAnchorID(header string) string {
 	header = strings.ToLower(header)
 	return zstr.ReplaceRuneFunc(header, func(r rune) string {
+		if r == ' ' {
+			return "-"
+		}
 		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r == '_' || r == '-' {
 			return string(r)
 		}

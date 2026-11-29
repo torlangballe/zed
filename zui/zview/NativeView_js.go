@@ -855,31 +855,32 @@ var globalForceClick bool
 
 const pressMouseDownPrefix = "mousedown:$press-"
 
-func (v *NativeView) DoMouseDown(id string, mods zkeyboard.Modifier) {
+func (v *NativeView) DoMouseDown(id string, mods zkeyboard.Modifier) bool {
 	mid := makeDownPressKey(id+"$down", false, mods)
 	globalForceClick = true
 	for n, f := range v.jsFuncs {
 		// zlog.Info("ClickDown", n, "==", mid, n == mid)
 		if n == mid {
 			f.Value.Invoke(f.Value)
-			break
+			return true
 		}
 	}
 	globalForceClick = false
+	return false
 }
 
-func (v *NativeView) ClickAll() {
+func (v *NativeView) ClickAll() int {
 	globalForceClick = true
-	var invoked bool
+	var count int
 	for n, f := range v.jsFuncs {
 		if strings.HasPrefix(n, pressMouseDownPrefix) { // "click" ||
 			f.Value.Invoke(f.Value)
-			invoked = true
+			count++
 		}
 	}
-	if invoked {
+	if count != 0 {
 		globalForceClick = false
-		return
+		return count
 	}
 	v.Element.Call("click")
 	globalForceClick = false
@@ -887,13 +888,14 @@ func (v *NativeView) ClickAll() {
 	if children.Length() > 0 {
 		node := children.Index(0)
 		if node.IsUndefined() {
-			return
+			return count
 		}
 		if node.Get("type").String() != "file" {
-			return
+			return count
 		}
 		node.Call("click")
 	}
+	return count
 }
 
 func (v *NativeView) Click(id string, long bool, mods zkeyboard.Modifier) {
@@ -1202,7 +1204,7 @@ func setContentOffsetAnimated(v *NativeView, vertical bool, n float64, animateDo
 		args["left"] = n - o.X
 	}
 	if animateDone != nil {
-		ztimer.StartIn(0.6, animateDone) // this is a hack, should test when not changing anymore?
+		ztimer.StartIn(2.6, animateDone) // this is a hack, should test when not changing anymore?
 	}
 	v.JSCall("scrollBy", args)
 	return

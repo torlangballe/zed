@@ -3,6 +3,7 @@ package zuiparts
 import (
 	"context"
 	"hash/fnv"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,7 +17,20 @@ import (
 
 var Print bool
 
-const CrumbURLPrefix = "zcrumbs"
+// ExtractCrumb removes the first crumb from *crumbPath and returns it unescaped.
+func ExtractCrumb(crumbPath *string) string {
+	part := zstr.ExtractStringTilSeparator(crumbPath, "/")
+	crumb, err := url.PathUnescape(part)
+	if err != nil {
+		return part // badly escaped: use it as is
+	}
+	return crumb
+}
+
+const (
+	CrumbURLPrefix = "zui://"
+	TipCrumb       = "tip" // crumb of the child MakeChild adds for a match in desc
+)
 
 type UIPartType string
 
@@ -109,7 +123,7 @@ func (s *SearchItem) MakeChild(searchText string, ptype UIPartType, title, crumb
 	if forceAdd {
 		s.Children = append(s.Children, ci)
 	} else if desc != "" && searchText != "" {
-		di := ci.MakeChild(searchText, NormalField, "tip", "tip", desc, reflect.TypeOf(desc), "", false)
+		di := ci.MakeChild(searchText, NormalField, "tip", TipCrumb, desc, reflect.TypeOf(desc), "", false)
 		ci.AddIfMatch(di)
 	}
 	return ci

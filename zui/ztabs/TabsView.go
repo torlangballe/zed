@@ -377,11 +377,45 @@ func (v *TabsView) OpenGUIFromPath(path string) bool {
 	return false
 }
 
+// FindChildWithCrumbs returns the current tab's view if the first crumb in crumbPath is its id.
+// For another tab, it returns that tab's header button, as its view doesn't exist; the button isn't a container,
+// so a search stops there, with the tab's crumbs left.
+func (v *TabsView) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	crumbPathLeft = crumbPath
+	crumb := zuiparts.ExtractCrumb(&crumbPathLeft)
+	if crumb == "" {
+		return nil, crumbPath, zgeo.AlignmentNone
+	}
+	if crumb == v.CurrentID {
+		if v.currentChild == nil {
+			zlog.Error("Tabs.FindChildWithCrumbs: current child is nil")
+			return nil, crumbPath, zgeo.AlignmentNone
+		}
+		return v.currentChild, zuiparts.ExtractOwnCrumb(v.currentChild, crumbPathLeft), zgeo.AlignmentNone
+	}
+	button, _ := v.Header.FindViewWithName(crumb, false)
+	if button != nil {
+		return button, crumbPathLeft, zgeo.AlignmentNone
+	}
+	return nil, crumbPath, zgeo.AlignmentNone
+}
+
+// NavigateWithin selects the tab in the first crumb of crumbPath, if not already selected, and calls done with its view.
+func (v *TabsView) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
+	crumb := zuiparts.ExtractCrumb(&crumbPath)
+	selected := v.SelectItem(crumb, func() {
+		done(v.currentChild, zuiparts.ExtractOwnCrumb(v.currentChild, crumbPath))
+	})
+	if !selected { // no tab with that id, so done wasn't called
+		done(nil, crumbPath)
+	}
+}
+
 func (v *TabsView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 	if !v.IsSearchable() {
 		return
 	}
-	si := parent.MakeChild(searchText, zuiparts.NormalField, "tabs", "tabs", "", reflect.TypeOf(v), "", !recursive)
+	si := parent.MakeChild(searchText, zuiparts.NormalField, "tabs", v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
 	if !recursive {
 		return
 	}
@@ -400,7 +434,7 @@ func (v *TabsView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchIt
 		}
 		adder, _ := view.(zuiparts.SearchItemsAdder)
 		if adder != nil {
-			ci := parent.MakeChild(searchText, zuiparts.NormalField, item.id, item.title, item.title, reflect.TypeOf(item), "", !recursive)
+			ci := si.MakeChild(searchText, zuiparts.NormalField, item.title, item.id, "", reflect.TypeOf(item), "", !recursive)
 			adder.AddSearchItems(ctx, ci, searchText, recursive)
 			si.AddIfMatch(ci)
 		}

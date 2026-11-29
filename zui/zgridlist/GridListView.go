@@ -14,7 +14,6 @@ package zgridlist
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"reflect"
 	"strconv"
@@ -77,6 +76,7 @@ type GridListView struct {
 	CreateCellFunc             func(grid *GridListView, id string) zview.View
 	UpdateCellFunc             func(grid *GridListView, id string)
 	UpdateCellSelectionFunc    func(grid *GridListView, id string)
+	HandleReturnInRow          func(id string)
 	CellHeightFunc             func(id string) float64 // only needed to have variable-height. If id is "" return generic height for minrows
 	HandleSelectionChangedFunc func()
 	HandleRowPressedFunc       func(id string) bool // this only gets called for non-selectable grids. Return if it eats press
@@ -161,6 +161,11 @@ func (v *GridListView) Init(view zview.View, storeName string) {
 	v.CellColorFunc = func(id string) zgeo.Color {
 		return v.CellColor
 	}
+	v.SetFocusHandler(func(focus bool) {
+		if v.CurrentHoverID == "" && v.CellCountFunc() > 0 {
+			v.SetHoverID(v.IDAtIndexFunc(0))
+		}
+	})
 	v.IDAtIndexFunc = strconv.Itoa
 }
 
@@ -259,7 +264,7 @@ func (v *GridListView) SelectNextRow(up bool) (newID string) {
 		index++
 	}
 	id := v.IDAtIndexFunc(index)
-	v.SelectCell(id, false, false)
+	v.SelectCell(id, false, false, nil)
 	v.SetHoverID(id)
 	return id
 }
@@ -291,11 +296,11 @@ func (v *GridListView) SelectedIDs() []string {
 	return ids
 }
 
-func (v *GridListView) SelectCell(id string, scrollToSelected bool, animate bool) (scrolledTo bool) {
-	return v.SelectCells([]string{id}, scrollToSelected, animate)
+func (v *GridListView) SelectCell(id string, scrollToSelected bool, animate bool, animateDone func()) (scrolledTo bool) {
+	return v.SelectCells([]string{id}, scrollToSelected, animate, animateDone)
 }
 
-func (v *GridListView) SelectCells(ids []string, scrollToSelected bool, animate bool) (scrolledTo bool) {
+func (v *GridListView) SelectCells(ids []string, scrollToSelected bool, animate bool, animateDone func()) (scrolledTo bool) {
 	changedIDs := zslices.Exclusion(v.SelectedIDs(), ids)
 	v.selectedIDs = map[string]bool{}
 	for _, id := range ids {
@@ -307,7 +312,7 @@ func (v *GridListView) SelectCells(ids []string, scrollToSelected bool, animate 
 			sid := v.IDAtIndexFunc(i)
 			if v.selectedIDs[sid] {
 				scrolledTo = true
-				v.ScrollToCell(sid, animate)
+				v.ScrollToCell(sid, animate, animateDone)
 				break
 			}
 		}
@@ -333,7 +338,7 @@ func (v *GridListView) SelectCells(ids []string, scrollToSelected bool, animate 
 
 func (v *GridListView) UnselectAll(callHandlers bool) {
 	if callHandlers {
-		v.SelectCells([]string{}, false, false)
+		v.SelectCells([]string{}, false, false, nil)
 		return
 	}
 	v.selectedIDs = map[string]bool{}
@@ -348,7 +353,7 @@ func (v *GridListView) SelectAll(callHandlers bool) {
 		all = append(all, id)
 	}
 	if callHandlers {
-		v.SelectCells(all, false, false)
+		v.SelectCells(all, false, false, nil)
 		return
 	}
 }
@@ -359,6 +364,26 @@ func (v *GridListView) SelectAll(callHandlers bool) {
 
 func (v *GridListView) CellView(id string) zview.View {
 	return v.children[id]
+}
+
+// FindChildWithCrumbs returns the cell view for the cell id in the first crumb of crumbPath, if it is created.
+// If not, it returns nil, so a search stops at v, with dir Top or Bottom if the cell is scrolled out above or below.
+func (v *GridListView) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	crumbPathLeft = crumbPath
+	cid := zuiparts.ExtractCrumb(&crumbPathLeft)
+	cell := v.CellView(cid)
+	if cell != nil {
+		return cell, zuiparts.ExtractOwnCrumb(cell, crumbPathLeft), zgeo.AlignmentNone
+	}
+	outer, _ := v.CellRects(cid)
+	if !outer.IsNull() {
+		if outer.Max().Y < v.YOffset {
+			dir = zgeo.Top
+		} else if outer.Min().Y > v.YOffset+v.innerRect().Size.H {
+			dir = zgeo.Bottom
+		}
+	}
+	return nil, crumbPath, dir
 }
 
 func (v *GridListView) updateCellBackgrounds(ids []string) {
@@ -1188,16 +1213,16 @@ func (v *GridListView) LayoutCells(updateCells bool) {
 	if topID != "" {
 		// zlog.Info("GridListView.LayoutCells: set offset to old set:", oy)
 		// v.SetScrollHandler(old)
-		v.SetContentOffset(oy, false)
+		v.SetContentOffset(oy, false, nil)
 		v.ShowScrollBars(false, true)
 	}
 	// zlog.Info("GLV.Layout:", v.ObjectName(), time.Since(start), count)
 }
 
-func (v *GridListView) ScrollToCell(cellID string, animate bool) {
+func (v *GridListView) ScrollToCell(cellID string, animate bool, animateDone func()) {
 	outerRect, _ := v.CellRects(cellID)
 	if !outerRect.IsNull() {
-		v.MakeRectVisible(outerRect.Plus(zgeo.RectFromXY2(0, 0, 0, 2)), animate)
+		v.MakeRectVisible(outerRect.Plus(zgeo.RectFromXY2(0, 0, 0, 2)), animate, animateDone)
 	}
 }
 
@@ -1269,7 +1294,7 @@ func (v *GridListView) moveHover(incX, incY int, mod zkeyboard.Modifier) bool {
 			} else {
 				v.SetHoverID(nid)
 			}
-			v.ScrollToCell(nid, false)
+			v.ScrollToCell(nid, false, nil)
 		}
 	}
 	return true
@@ -1298,29 +1323,35 @@ func (v *GridListView) handleKeyPressed(km zkeyboard.KeyMod, down bool) bool {
 	if !down {
 		return false
 	}
-	if km.Key.IsReturnish() && (v.Selectable || v.MultiSelectable) {
+	if km.Key.IsReturnish() {
 		id := v.CurrentHoverID
-		if id == "" && v.selectedIndex != -1 && v.selectedIndex < v.CellCountFunc() {
-			id = v.IDAtIndexFunc(v.selectedIndex)
-		}
-		if id != "" {
-			v.selectedIndex = v.IndexOfID(id)
-			if km.Modifier&zkeyboard.ModifierMenu != 0 {
-				clear := v.selectedIDs[id]
-				if clear {
-					delete(v.selectedIDs, id)
-				} else {
-					v.selectedIDs[id] = true
-				}
-			} else if km.Modifier == 0 {
-				clear := (len(v.selectedIDs) == 1 && v.selectedIDs[id])
-				v.selectedIDs = map[string]bool{}
-				if !clear {
-					v.selectedIDs[id] = true
-				}
+		if !v.Selectable && !v.MultiSelectable {
+			if id != "" && v.HandleReturnInRow != nil {
+				v.HandleReturnInRow(id)
 			}
-			v.CurrentHoverID = ""
-			v.updateCellBackgrounds(nil)
+		} else {
+			if id == "" && v.selectedIndex != -1 && v.selectedIndex < v.CellCountFunc() {
+				id = v.IDAtIndexFunc(v.selectedIndex)
+			}
+			if id != "" {
+				v.selectedIndex = v.IndexOfID(id)
+				if km.Modifier&zkeyboard.ModifierMenu != 0 {
+					clear := v.selectedIDs[id]
+					if clear {
+						delete(v.selectedIDs, id)
+					} else {
+						v.selectedIDs[id] = true
+					}
+				} else if km.Modifier == 0 {
+					clear := (len(v.selectedIDs) == 1 && v.selectedIDs[id])
+					v.selectedIDs = map[string]bool{}
+					if !clear {
+						v.selectedIDs[id] = true
+					}
+				}
+				v.CurrentHoverID = ""
+				v.updateCellBackgrounds(nil)
+			}
 		}
 	}
 	if km.Modifier == zkeyboard.ModifierNone || km.Modifier == zkeyboard.ModifierShift {
@@ -1407,17 +1438,6 @@ func (v *GridListView) AnyChildView() zview.View {
 	return view
 }
 
-func (v *GridListView) OpenGUIFromPath(path string) bool {
-	rowID := "1" //parts[0].PathStub
-	i := v.IndexOfID(rowID)
-	zlog.Info("GridListView.OpenGUIFromPath:", rowID, i)
-	if i == -1 {
-		return false
-	}
-	v.SelectCell(rowID, true, false)
-	return true
-}
-
 func (v *GridListView) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 	selID := v.SelectedID()
 	if selID == "" {
@@ -1441,8 +1461,7 @@ func (v *GridListView) AddSearchItems(ctx context.Context, parent *zuiparts.Sear
 	for i := range v.CellCountFunc() {
 		cid := v.IDAtIndexFunc(i)
 		child := v.CreateCellFunc(v, cid)
-		name := fmt.Sprint(i + 1)
-		ci := si.MakeChild(searchText, zuiparts.NormalField, cid, name, "", reflect.TypeOf(child), "", false)
+		ci := si.MakeChild(searchText, zuiparts.NormalField, strconv.Itoa(i+1), cid, "", reflect.TypeOf(child), "", false) // title is row number, crumb is cid for FindChildWithCrumbs
 		zuiparts.AddSearchItemsIfAny(ctx, child, ci, searchText, recursive)
 		si.AddIfMatch(ci)
 	}

@@ -562,6 +562,39 @@ func (v *TableView[S]) HandleLockPressedWithZField(fieldName string) {
 	}
 }
 
+// FindChildWithCrumbs finds the child view for the first crumb in crumbPath, from the crumbs AddSearchItems adds:
+// "fields" gives the Header, and "rows" gives the Grid, which finds the row's cell from the row id after it.
+// Other crumbs are looked for by SliceGridView.FindChildWithCrumbs.
+func (v *TableView[S]) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	crumbPathLeft = crumbPath
+	crumb := zuiparts.ExtractCrumb(&crumbPathLeft)
+	if crumb == "fields" && v.Header != nil {
+		return v.Header, crumbPathLeft, zgeo.AlignmentNone
+	}
+	if crumb == "rows" && v.Options&RowsGUINotSearchable == 0 {
+		return v.Grid, crumbPathLeft, zgeo.AlignmentNone
+	}
+	return v.SliceGridView.FindChildWithCrumbs(rootView, crumbPath)
+}
+
+// NavigateWithin selects and scrolls to the row in a rows/<row id> crumbPath, and calls done with its cell view.
+// Other crumbs, like fields or the bar, are found with FindChildWithCrumbs.
+func (v *TableView[S]) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
+	rowsPath := crumbPath
+	if zuiparts.ExtractCrumb(&rowsPath) != "rows" || v.Options&RowsGUINotSearchable != 0 {
+		child, crumbPathLeft, _ := v.FindChildWithCrumbs(v, crumbPath)
+		done(child, crumbPathLeft)
+		return
+	}
+	crumbPath = rowsPath
+	rowID := zuiparts.ExtractCrumb(&crumbPath)
+	v.Grid.ScrollToCell(rowID, false, nil)
+	ztimer.StartIn(0.1, func() { // let the scroll take effect before laying out
+		v.Grid.LayoutCells(false) // creates the cells now visible
+		done(v.Grid.CellView(rowID), crumbPath)
+	})
+}
+
 func (v *TableView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 	if !v.IsSearchable() {
 		return
@@ -570,16 +603,26 @@ func (v *TableView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.Sear
 	if !recursive { // MakeChild already added si to parent
 		return
 	}
-	if v.Options&RowsGUISearchable == 0 {
+	if v.Options&RowsGUINotSearchable != 0 {
 		parent.AddIfMatch(si)
 		return
 	}
-	ri := si.MakeChild(searchText, zuiparts.NormalField, "rows", v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
-	for i, s := range *v.slicePtr {
+	ri := si.MakeChild(searchText, zuiparts.NormalField, "rows", "rows", "", reflect.TypeOf(v), "", !recursive)
+
+	rows := *v.slicePtr
+	if v.FilterFunc != nil { // only search rows the filter shows, as others can't be navigated to
+		rows = nil
+		for _, s := range *v.slicePtr {
+			if v.FilterFunc(s) {
+				rows = append(rows, s)
+			}
+		}
+	}
+	for i, s := range rows {
 		nstr := fmt.Sprint(i + 1)
 		id := GetIDForItem(&s)
 		ni := ri.MakeChild(searchText, zuiparts.NormalField, nstr, id, "", reflect.TypeOf(s), "", !recursive)
-		zfields.AddSearchItemSForInfoWithValue(ctx, s, v.FieldViewParameters.FieldParameters, v.fields, ni, searchText)
+		zfields.AddSearchItemsForInfoWithValue(ctx, &rows[i], v.FieldViewParameters.FieldParameters, v.fields, ni, searchText)
 		ri.AddIfMatch(ni)
 	}
 	if len(ri.Children) > 4 {

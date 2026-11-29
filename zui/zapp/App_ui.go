@@ -130,7 +130,6 @@ type DocText []zstr.KeyValue
 var CachedHeadingPartsForDoc = map[string]DocText{} // map of doc-name : []Heading:Text
 
 func CacheMarkdownFilesForSearch() {
-	zlog.Info("CacheMarkdownFilesForSearch")
 	for _, fname := range MarkdownFileNames {
 		setMarkdownAsCachedSearchableItems(fname)
 	}
@@ -138,7 +137,7 @@ func CacheMarkdownFilesForSearch() {
 
 func setMarkdownAsCachedSearchableItems(docPath string) {
 	params := zhttp.MakeParameters()
-	surl := MakeMarkdownURL(docPath, true)
+	surl := MakeMarkdownURL(docPath, "", "", true)
 	var text string
 	_, err := zhttp.Get(surl, params, &text)
 	if zlog.OnError(err, surl) {
@@ -182,7 +181,9 @@ func setMarkdownAsCachedSearchableItems(docPath string) {
 	CachedHeadingPartsForDoc[docPath] = st
 }
 
-func MakeMarkdownURL(docPath string, rawMarkdown bool) string {
+// MakeMarkdownURL makes a url to docPath. If highlight is set, the server marks all instances of it,
+// and the view scrolls to the first one unless anchor is set.
+func MakeMarkdownURL(docPath, anchor, highlight string, rawMarkdown bool) string {
 	if !zhttp.StringStartsWithHTTPX(docPath) {
 		docPath = DocumentationPathPrefix + docPath
 	}
@@ -199,6 +200,15 @@ func MakeMarkdownURL(docPath string, rawMarkdown bool) string {
 	if zstyle.Dark {
 		args["dark"] = "1"
 	}
+	if highlight != "" {
+		args["highlight"] = highlight
+		if anchor == "" {
+			anchor = zmarkdown.FirstHighlightAnchorID
+		}
+	}
 	surl, _ := zhttp.MakeURLWithArgs(docPath, args)
+	if anchor != "" {
+		surl += "#" + anchor
+	}
 	return surl
 }

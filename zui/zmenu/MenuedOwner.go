@@ -641,12 +641,12 @@ func (o *MenuedOwner) popup() {
 
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
 		if list.CurrentHoverID != "" && km.Key.IsReturnish() {
-			list.SelectCell(list.CurrentHoverID, true, false)
+			list.SelectCell(list.CurrentHoverID, true, false, nil)
 			return true
 		}
 		for i, item := range o.popupItems {
 			if item.Shortcut.Key == km.Key && item.Shortcut.Modifier == km.Modifier {
-				list.SelectCell(strconv.Itoa(i), true, false)
+				list.SelectCell(strconv.Itoa(i), true, false, nil)
 				return true
 			}
 		}

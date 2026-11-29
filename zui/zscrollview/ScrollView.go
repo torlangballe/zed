@@ -132,18 +132,18 @@ func (v *ScrollView) Expose() {
 	zview.ExposeView(v.child)
 }
 
-func (v *ScrollView) ScrollToBottom(animate bool) {
+func (v *ScrollView) ScrollToBottom(animate bool, animateDone func()) {
 	h := v.child.Rect().Size.H
 	h -= v.Rect().Size.H
 	h = math.Max(0, h)
-	v.SetContentOffset(h, animate)
+	v.SetContentOffset(h, animate, animateDone)
 }
 
-func (v *ScrollView) ScrollToTop(animate bool) {
-	v.SetContentOffset(0, animate)
+func (v *ScrollView) ScrollToTop(animate bool, animateDone func()) {
+	v.SetContentOffset(0, animate, animateDone)
 }
 
-func (v *ScrollView) ScrollPage(up bool, animate bool) {
+func (v *ScrollView) ScrollPage(up bool, animate bool, animateDone func()) {
 	y := v.YOffset
 	window := v.Rect().Size.H - 20
 	if up {
@@ -155,14 +155,14 @@ func (v *ScrollView) ScrollPage(up bool, animate bool) {
 		end := math.Max(0, v.child.Rect().Size.H-v.Rect().Size.H)
 		y = min(y, end)
 	}
-	v.SetContentOffset(y, animate)
+	v.SetContentOffset(y, animate, animateDone)
 }
 
 func (v *ScrollView) SetScrollHandler(handler func(pos zgeo.Pos, infiniteDir int, delta float64)) {
 	v.ScrollHandler = handler
 }
 
-func (v *ScrollView) MakeRectVisible(rect zgeo.Rect, animate bool) {
+func (v *ScrollView) MakeRectVisible(rect zgeo.Rect, animate bool, animateDone func()) {
 	var y float64
 	h := v.LocalRect().Size.H
 	yOffset := v.ContentOffset().Y
@@ -174,13 +174,13 @@ func (v *ScrollView) MakeRectVisible(rect zgeo.Rect, animate bool) {
 		return
 	}
 	// zlog.Info("MakeRectVisible:", rect, y, animate)
-	v.SetContentOffset(y, animate)
+	v.SetContentOffset(y, animate, animateDone)
 }
 
-func (v *ScrollView) MakeOffspringVisible(offspring zview.View, animate bool) {
+func (v *ScrollView) MakeOffspringVisible(offspring zview.View, animate bool, animateDone func()) {
 	sp := v.AbsoluteRect().Pos
 	or := offspring.Native().AbsoluteRect()
 	or.Pos.Subtract(sp)
 	or.Pos.Y += v.YOffset
-	v.MakeRectVisible(or, animate)
+	v.MakeRectVisible(or, animate, animateDone)
 }

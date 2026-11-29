@@ -46,6 +46,7 @@ type MarkdownConverter struct {
 	FileSystem      fs.FS
 	TableOfContents bool
 	DarkMode        bool
+	Highlight       string // if set, all instances (case-insensitive) are wrapped in <mark> when converting to HTML
 	AbsolutePrefix  string
 	HeaderMD        string
 	FuncMap         template.FuncMap
@@ -117,9 +118,10 @@ func (m *MarkdownConverter) ConvertToHTMLFromString(w io.Writer, fullmd, name st
 	params.CSS = zrest.AppURLPrefix + "css/zcore/" + cssName + ".css"
 	renderer := blackfriday.NewHTMLRenderer(params)
 	renderer.AbsolutePrefix = m.AbsolutePrefix
+	r := &httpTargetBlankRenderer{HTMLRenderer: renderer, highlightRegex: makeHighlightRegex(m.Highlight)}
 	output := blackfriday.Run([]byte(input),
 		blackfriday.WithExtensions(extensions),
-		blackfriday.WithRenderer(httpTargetBlankRenderer{renderer}))
+		blackfriday.WithRenderer(r))
 	_, err := w.Write([]byte(output))
 	return err
 }
@@ -127,11 +129,18 @@ func (m *MarkdownConverter) ConvertToHTMLFromString(w io.Writer, fullmd, name st
 // httpTargetBlankRenderer only lets HrefTargetBlank add target="_blank" to http(s) links, so links to
 // other docs like streams.md open in the same view/window. Upstream blackfriday adds it to any link not
 // starting with #, /, ./ or ../.
+// If highlightRegex is set, it also wraps matches in text with <mark>, giving the first one FirstHighlightAnchorID.
 type httpTargetBlankRenderer struct {
 	*blackfriday.HTMLRenderer
+	highlightRegex *regexp.Regexp
+	marked         bool
 }
 
-func (r httpTargetBlankRenderer) RenderNode(w io.Writer, node *blackfriday.Node, entering bool) blackfriday.WalkStatus {
+func (r *httpTargetBlankRenderer) RenderNode(w io.Writer, node *blackfriday.Node, entering bool) blackfriday.WalkStatus {
+	if node.Type == blackfriday.Text && r.highlightRegex != nil {
+		r.renderHighlighted(w, node)
+		return blackfriday.GoToNext
+	}
 	if node.Type == blackfriday.Link && r.Flags&blackfriday.HrefTargetBlank != 0 {
 		dest := string(node.LinkData.Destination)
 		if !strings.HasPrefix(dest, "http:") && !strings.HasPrefix(dest, "https:") {
@@ -140,6 +149,52 @@ func (r httpTargetBlankRenderer) RenderNode(w io.Writer, node *blackfriday.Node,
 		}
 	}
 	return r.HTMLRenderer.RenderNode(w, node, entering)
+}
+
+// makeHighlightRegex makes a case-insensitive regexp matching the words in highlight as a phrase, like
+// zuiparts.MatchText does: the first word must start a word, and words can have any non-letter/digit
+// characters between them. Leading/trailing punctuation is trimmed from each word. The phrase is
+// submatch 1, as the match includes the character before it. Returns nil if highlight has no words.
+func makeHighlightRegex(highlight string) *regexp.Regexp {
+	const notWordChar = `[^\p{L}\p{Nd}]`
+	notAlphaNumeric := func(r rune) bool { return !zstr.IsAlphaNumeric(r) }
+	var words []string
+	for w := range strings.FieldsSeq(highlight) {
+		w = strings.TrimFunc(w, notAlphaNumeric)
+		if w != "" {
+			words = append(words, regexp.QuoteMeta(w))
+		}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	return regexp.MustCompile(`(?i)(?:^|` + notWordChar + `)(` + strings.Join(words, notWordChar+"+") + `)`)
+}
+
+// renderHighlighted renders node's text in pieces, with <mark> around matches. Each piece is rendered by
+// blackfriday as a copy of node, so escaping is the same as for unhighlighted text.
+func (r *httpTargetBlankRenderer) renderHighlighted(w io.Writer, node *blackfriday.Node) {
+	text := node.Literal
+	renderPart := func(part []byte) {
+		n := *node
+		n.Literal = part
+		r.HTMLRenderer.RenderNode(w, &n, true)
+	}
+	var start int
+	for _, m := range r.highlightRegex.FindAllSubmatchIndex(text, -1) {
+		m = m[2:] // the phrase, without the character before it
+		renderPart(text[start:m[0]])
+		id := ""
+		if !r.marked {
+			id = ` id="` + FirstHighlightAnchorID + `"`
+			r.marked = true
+		}
+		io.WriteString(w, `<mark`+id+` style="background:yellow;color:black">`)
+		renderPart(text[m[0]:m[1]])
+		io.WriteString(w, "</mark>")
+		start = m[1]
+	}
+	renderPart(text[start:])
 }
 
 // var linkReg = regexp.MustCompile(`\[[\w\s]+\]\(([\w/]+\.md)\)`)
@@ -302,6 +357,7 @@ func (m *MarkdownConverter) ServeAsHTML(w http.ResponseWriter, req *http.Request
 	debugMode := (query.Get("zdev") == "1")
 	isRaw := (query.Get("raw") == "1")
 	m.DarkMode = (query.Get("dark") == "1")
+	m.Highlight = query.Get("highlight")
 	osType := zdevice.OSTypeFromUserAgentString(req.Header.Get("User-Agent"))
 	zlog.Info("MarkdownConverter.ServeAsHTML:", req.URL, debugMode)
 	m.SetBrowserSpecificDocKeyValues(osType, debugMode)

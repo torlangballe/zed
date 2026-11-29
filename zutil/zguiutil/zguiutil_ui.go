@@ -26,7 +26,11 @@ import (
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
-const FrameHeaderName = "header"
+const (
+	FrameHeaderName     = "header"
+	LabelizeLabelPrefix = "$labelize.label."             // object name of the label Labelize adds is this + id
+	LabelizeDescName    = LabelizeLabelPrefix + ".$desc" // object name of the description label Labelize adds
+)
 
 func NewBar(title string) (*zcontainer.StackView, *zlabel.Label) {
 	var label *zlabel.Label
@@ -58,10 +62,10 @@ func NewBar(title string) (*zcontainer.StackView, *zlabel.Label) {
 	return bar, label
 }
 
-func makeLabelizeLabel(text string, postfix string, talign zgeo.Alignment) *zlabel.Label {
+func makeLabelizeLabel(text, name string, talign zgeo.Alignment) *zlabel.Label {
 	label := zlabel.New(text)
 	label.SetTextAlignment(talign)
-	label.SetObjectName("$labelize.label." + postfix)
+	label.SetObjectName(name)
 	return label
 }
 
@@ -119,7 +123,7 @@ func Labelize(view zview.View, slabel, id string, minLabelWidth float64, alignme
 			return true
 		})
 	}
-	label = makeLabelizeLabel(title, id, zgeo.Left)
+	label = makeLabelizeLabel(title, LabelizeLabelPrefix+id, zgeo.Left)
 	label.SetFont(font)
 	label.SetColor(zstyle.DefaultFGColor().WithOpacity(0.8))
 	label.SetPressWithModifierToClipboard(zkeyboard.ModifierAlt)
@@ -156,7 +160,7 @@ func Labelize(view zview.View, slabel, id string, minLabelWidth float64, alignme
 	// })
 
 	if desc != "" {
-		descLabel = makeLabelizeLabel(desc, ".$desc", zgeo.Left)
+		descLabel = makeLabelizeLabel(desc, LabelizeDescName, zgeo.Left)
 		font.Style = zgeo.FontStyleNormal
 		lines := strings.Count(desc, "\n") + 1
 		descLabel.SetMaxLines(lines)

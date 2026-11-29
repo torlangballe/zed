@@ -121,7 +121,7 @@ const (
 	AddHeader                                   // Adds a Header to the top of table. Currenty used by TableView
 	AddBarInHeader                              // Sets the bar inside the Header, in right-most column. Sets  AddHeader and AddBar
 	AddShortHelperArea                          // Adds an view where what you could have pressed to invoke shortcuts is shown
-	RowsGUISearchable                           // Allows rows to be part of gui search
+	RowsGUINotSearchable                        // Keeps rows out of gui search, which they are part of by default
 	AddNameAsSearchItem                         // If true, this table adds ObjectName() to currentPath for searching
 	AddDetachedBar                              // Adds a detached bar to be placed elsewhere. Sets AddBar.
 	ShowCountLabelInBar                         // Adds a label to the bar showing how many rows are selected
@@ -226,7 +226,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 		v.Bar.Add(actions, zgeo.CenterRight, zgeo.SizeNull)
 	}
 	if options&AddDocumentationIcon != 0 {
-		doc := zwidgets.DocumentationIconViewNew(storeName)
+		doc := zwidgets.DocumentationIconViewNew(storeName, "")
 		doc.SetZIndex(200)
 		v.Bar.Add(doc, zgeo.CenterRight, zgeo.SizeD(zstyle.DefaultRowRightMargin, 0))
 	}
@@ -238,7 +238,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 
 	v.Grid = zgridlist.NewView(storeName + "-GridListView")
 	v.Grid.HorizontalFirst = horFirst
-	v.Grid.SetSearchable(options&RowsGUISearchable == 0)
+	v.Grid.SetSearchable(options&RowsGUINotSearchable != 0)
 	v.Grid.CellCountFunc = func() int {
 		zlog.Assert(len(v.filteredSlice) <= len(*v.slicePtr), len(v.filteredSlice), len(*v.slicePtr))
 		if !hasHierarchy {
@@ -337,7 +337,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 		// prof.Log("After Arrange")
 		v.UpdateWidgets()
 		if len(newSIDs) != 0 {
-			v.Grid.SelectCells(newSIDs, restoreSelectionScroll, false)
+			v.Grid.SelectCells(newSIDs, restoreSelectionScroll, false, nil)
 		}
 		if v.HandleRowsChangeFunc != nil {
 			v.HandleRowsChangeFunc()
@@ -693,7 +693,7 @@ func (v *SliceGridView[S]) InsertRows(rows []S, selectRows bool) {
 			id := GetIDForItem(&r)
 			ids = append(ids, id)
 		}
-		v.Grid.SelectCells(ids, true, true)
+		v.Grid.SelectCells(ids, true, true, nil)
 	}
 }
 
@@ -802,7 +802,7 @@ func (v *SliceGridView[S]) editOrViewItems(ns []S, isReadOnly bool, title string
 			for _, n := range ns {
 				ids = append(ids, GetIDForItem(&n))
 			}
-			v.Grid.SelectCells(ids, true, true)
+			v.Grid.SelectCells(ids, true, true, nil)
 		}
 		if after != nil {
 			after(true)
@@ -1006,7 +1006,7 @@ func (v *SliceGridView[S]) pasteItemsFromClipboard() {
 			for _, s := range slice {
 				ids = append(ids, GetIDForItem(&s))
 			}
-			v.Grid.SelectCells(ids, true, false)
+			v.Grid.SelectCells(ids, true, false, nil)
 		})
 	})
 }
@@ -1075,6 +1075,17 @@ func (v *SliceGridView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.
 	}
 }
 
+// FindChildWithCrumbs finds the child view for the first crumb in crumbPath, from the crumbs AddSearchItemsWithoutFinalAdd adds.
+// The "fields" crumb has no view of its own here, so it isn't found.
+func (v *SliceGridView[S]) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	crumbPathLeft = crumbPath
+	crumb := zuiparts.ExtractCrumb(&crumbPathLeft)
+	if v.Bar != nil && crumb == v.Bar.ObjectName() {
+		return v.Bar, crumbPathLeft, zgeo.AlignmentNone
+	}
+	return nil, crumbPath, zgeo.AlignmentNone
+}
+
 func (v *SliceGridView[S]) AddSearchItemsWithoutFinalAdd(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) *zuiparts.SearchItem {
 	if !v.IsSearchable() {
 		return nil
@@ -1083,6 +1094,7 @@ func (v *SliceGridView[S]) AddSearchItemsWithoutFinalAdd(ctx context.Context, pa
 	if v.Options&AddNameAsSearchItem != 0 {
 		title = v.ObjectName()
 	}
+	title = zstr.AlphaNumericOnly(title)
 	si := parent.MakeChild(searchText, zuiparts.NormalField, title, v.ObjectName(), "", reflect.TypeOf(v), "", !recursive)
 	if !recursive {
 		return si
@@ -1091,6 +1103,7 @@ func (v *SliceGridView[S]) AddSearchItemsWithoutFinalAdd(ctx context.Context, pa
 	fi := parent.MakeChild(searchText, zuiparts.NormalField, "fields", "fields", "", reflect.TypeOf(h), "", !recursive)
 	var s S
 	v.ReadyToShow(false)
+
 	zfields.ForEachField(&s, zfields.FieldParameters{IgnoreUseInAndINTags: true}, nil, func(each zfields.FieldInfo) bool {
 		if each.Field.HasFlag(zfields.FlagIsNotGUISearchable) {
 			return true

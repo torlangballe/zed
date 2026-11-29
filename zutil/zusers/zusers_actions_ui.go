@@ -47,7 +47,7 @@ func NewActionsIcon() *zimageview.XImageView {
 			zmenu.MenuedOItemSeparator,
 			zmenu.MenuedFuncAction("Logout", logoutUser),
 			zmenu.MenuedFuncAction("Help…", func() {
-				zwidgets.DocumentationViewPresent("users.md", zwidgets.DocumentationViewDefaultModal)
+				zwidgets.DocumentationViewPresent("users.md", "", "", zwidgets.DocumentationViewDefaultModal, nil)
 			}),
 		)
 		return items

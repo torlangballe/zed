@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/torlangballe/zed/zui/zcustom"
 	"github.com/torlangballe/zed/zui/zimage"
@@ -19,6 +18,7 @@ import (
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zslices"
+	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
@@ -97,7 +97,7 @@ func init() {
 		}
 		return nil
 	}
-	zuiparts.ContainerOwnerFindViewWithNameFunc = ContainerOwnerFindViewWithName
+	zuiparts.ViewRangeChildrenFunc = ViewRangeChildren
 }
 
 func New(name string) *ContainerView {
@@ -564,7 +564,11 @@ func ContainerOwnerFindViewWithName(view zview.View, name string, recursive bool
 	var found zview.View
 	ct, _ := view.(ChildrenOwner)
 	if ct == nil {
-		zlog.Fatal("view is not container")
+		var str string
+		if view != nil {
+			str = zstr.Spaced(view.Native().Hierarchy(), reflect.TypeOf(view))
+		}
+		zlog.Fatal("view is not container", str)
 		return nil, -1
 	}
 	fi := -1
@@ -822,21 +826,6 @@ func (v *ContainerView) AddSearchItems(ctx context.Context, parent *zuiparts.Sea
 	parent.AddIfMatch(si)
 }
 
-// func (v *ContainerView) OpenGUIFromPath(path string) bool {
-// 	for _, c := range v.Cells {
-// 		if c.View != nil && c.View.Native().IsSearchable() {
-// 			o, _ := c.View.(zuiparts.GUIPartOpener)
-// 			if o != nil {
-// 				handled := o.OpenGUIFromPath(parts)
-// 				if handled {
-// 					return true
-// 				}
-// 			}
-// 		}
-// 	}
-// 	return false
-// }
-
 func (v *ContainerView) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 	// zlog.Info("HandleOutsideShortcutRecursively1", view.Native().Hierarchy(), hasFocus)
 	// var handled bool
@@ -865,10 +854,7 @@ func (v *ContainerView) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 
 func ArrangeChildrenOptimized(v zview.View) {
 	a := v.(Arranger)
-	start := time.Now()
 	v.Native().SetJSStyle("display", "none")
-	zlog.Info("ArrangeChildrenOptimized	start")
 	a.ArrangeChildren()
 	v.Native().SetJSStyle("display", "")
-	zlog.Info("ArrangeChildrenOptimized done:", v.Native().Hierarchy(), "took:", time.Since(start))
 }

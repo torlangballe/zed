@@ -8,10 +8,33 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/torlangballe/zed/zui/zview"
+	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
+	"github.com/torlangballe/zed/zutil/zstr"
 )
+
+// childrenGetter is zcontainer.ChildrenOwner, which can't be imported here.
+type childrenGetter interface {
+	GetChildren(includeCollapsed bool) []zview.View
+}
+
+// SearchPartOwner finds its child for the first crumb(s) in crumbPath, and returns the crumbs after all of the
+// child's crumbs, including its own if it has one (see ExtractOwnCrumb). If the child isn't created, like a row
+// scrolled out of view, it returns nil, and dir can be set to which side of it the child is, like Top or Bottom.
+type SearchPartOwner interface {
+	FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment)
+}
+
+// Navigator is a view that shows a child within it, like selecting a tab or selecting and scrolling to a row.
+// MakeViewAtCrumbPathVisible calls NavigateWithin on every Navigator in the path, whether the child exists yet or not.
+// NavigateWithin takes the crumbs it needs from the start of crumbPath, including the child's own (see
+// ExtractOwnCrumb), and calls done with the shown child (nil if not found) and the crumbs left. searchText is what was searched for, if any, so it can be highlighted.
+type Navigator interface {
+	NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string))
+}
 
 var (
 	GUIRoot zview.View
@@ -87,31 +110,132 @@ func pathsForView(v zview.View, crumbs, readable *string) {
 	pathsForView(parent, crumbs, readable)
 }
 
-func FindChildWithCrumbs(root zview.View, crumbPath string) (child zview.View, crumbPathLeft string) {
-	if root == nil {
-		root = GUIRoot
+// ExtractOwnCrumb returns crumbPath without its first crumb if it is view's name.
+// A SearchPartOwner uses it on a child it returns when the child's own search item adds a crumb after the
+// owner's crumb for it, like a tab's content view after the tab id, so both crumbs are off the path.
+func ExtractOwnCrumb(view zview.View, crumbPath string) string {
+	pathLeft := crumbPath
+	if ExtractCrumb(&pathLeft) == view.ObjectName() {
+		return pathLeft
 	}
-	view := root
-	parts := strings.Split(crumbPath, "/")
-	for i, part := range parts {
-		crumb, err := url.PathUnescape(part)
-		if err != nil {
-			crumb = part // badly escaped: use it as is
-		}
-		view, _ = ContainerOwnerFindViewWithNameFunc(view, crumb, false)
-		if view == nil {
-			return nil, strings.Join(parts[i+1:], "/")
-		}
-	}
-	return view, ""
+	return crumbPath
 }
 
-func MakeViewAtCrumbPathVisible(crumbPath, markSeconds float64) error {
-	return nil
+// FindChildWithCrumbs finds the deepest existing view for crumbPath, with the crumbs not found left.
+// If it stops at a view whose child isn't created, dir is which side of the view the child is, if known.
+func FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	return findChildWithCrumbs(rootView, crumbPath, false)
+}
+
+// findChildWithCrumbs is FindChildWithCrumbs, but if stopAtNavigator is set, it returns the first Navigator
+// in the path, with the crumbs left after it, so it can navigate within itself.
+func findChildWithCrumbs(rootView zview.View, crumbPath string, stopAtNavigator bool) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	// zlog.Info("FindChildWithCrumbs:", crumbPath)
+	// fullCrumbPath := crumbPath
+	if zstr.HasPrefix(crumbPath, CrumbURLPrefix, &crumbPath) {
+		if rootView == nil {
+			rootView = GUIRoot
+		}
+	}
+	if strings.HasPrefix(crumbPath, "/") {
+		zlog.Error("Crumb Path starts with / but not zui://")
+		return nil, "", zgeo.AlignmentNone
+	}
+	// A view's crumbs are always off crumbPath when it's reached: taken here when found by name, or by the
+	// SearchPartOwner that returns it. The root view's crumb is never in the path.
+	view := rootView
+	var found zview.View
+	for {
+		if stopAtNavigator {
+			if _, is := view.(Navigator); is {
+				return view, crumbPath, zgeo.AlignmentNone
+			}
+		}
+		spo, _ := view.(SearchPartOwner)
+		if spo != nil {
+			child, pathLeft, childDir := spo.FindChildWithCrumbs(view, crumbPath)
+			if child != nil {
+				found = child
+				view = found
+				crumbPath = pathLeft
+				continue
+			}
+			return view, crumbPath, childDir
+		}
+		if _, isContainer := view.(childrenGetter); !isContainer {
+			return view, crumbPath, zgeo.AlignmentNone // can't go further into a view without children, like a tab button
+		}
+		pathWithCrumb := crumbPath // returned if crumb's view isn't found, so crumb is left too
+		crumb := ExtractCrumb(&crumbPath)
+		// zlog.Info("FindChildWithCrumbs2:", crumbPath, "crumb:", crumb)
+		if crumb == "" {
+			return found, "", zgeo.AlignmentNone
+		}
+		// zlog.Info("FindChildWithCrumbs3:", crumbPath, "crumb:", crumb, view.Native().Hierarchy())
+		toEnd := ViewRangeChildrenFunc(view, false, false, func(child zview.View) bool {
+			if child.ObjectName() == crumb {
+				found = child
+				return false
+			}
+			return true
+		})
+		if toEnd {
+			// zlog.Error("View for crumb not found:", crumb, "crumbs:", crumbPath, found != nil, "from:", view.ObjectName(), "full:", fullCrumbPath)
+			return found, pathWithCrumb, zgeo.AlignmentNone
+		}
+		view = found
+	}
+}
+
+func MakeViewAtCrumbPathVisible(rootView zview.View, crumbsPath, searchText string, markSeconds float64, got func(zview.View, error)) {
+	child, crumbsLeft, _ := findChildWithCrumbs(rootView, crumbsPath, true)
+	if child == nil {
+		err := zlog.Error("View not found:", crumbsPath)
+		if got != nil {
+			got(nil, err)
+		}
+		return
+	}
+	if crumbsLeft == "" {
+		if got != nil {
+			got(child, nil)
+		}
+		return
+	}
+	n, _ := child.(Navigator)
+	if n != nil {
+		n.NavigateWithin(crumbsLeft, searchText, func(subView zview.View, subCrumbsLeft string) {
+			if subView == nil {
+				err := zlog.Error("Couldn't navigate into:", child.ObjectName(), crumbsLeft)
+				if got != nil {
+					got(nil, err)
+				}
+				return
+			}
+			MakeViewAtCrumbPathVisible(subView, subCrumbsLeft, searchText, markSeconds, got)
+		})
+		return
+	}
+	ExtractCrumb(&crumbsLeft)
+	child.Native().ClickAll()
+	for i := range 20 {
+		zlog.Info(i, "Crumb ClickAll Wait:", child.ObjectName(), crumbsLeft)
+		time.Sleep(time.Millisecond * 100)
+		opened, _, _ := FindChildWithCrumbs(child, crumbsLeft)
+		if opened != nil {
+			zstr.ExtractStringTilSeparator(&crumbsLeft, "/")
+			MakeViewAtCrumbPathVisible(opened, crumbsLeft, searchText, markSeconds, got)
+			return
+		}
+	}
+	err := zlog.Error("Couldn't open view to navigate:", crumbsLeft)
+	if got != nil {
+		got(nil, err)
+	}
 }
 
 var (
-	searchLock                         sync.Mutex
-	isSearching                        bool
-	ContainerOwnerFindViewWithNameFunc func(view zview.View, name string, recursive bool) (zview.View, int)
+	searchLock            sync.Mutex
+	isSearching           bool
+	ViewRangeChildrenFunc func(view zview.View, subViews, includeCollapsed bool, foreach func(view zview.View) bool) bool
 )

@@ -9,6 +9,6 @@ import (
 
 func init() {
 	zpresent.DocumentationIconViewNewFunc = func(path string) zview.View {
-		return DocumentationIconViewNew(path)
+		return DocumentationIconViewNew(path, "")
 	}
 }

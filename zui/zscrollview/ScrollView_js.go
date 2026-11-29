@@ -51,11 +51,11 @@ func (v *ScrollView) ReadyToShow(beforeWindow bool) {
 	}
 }
 
-func (v *ScrollView) SetContentOffset(y float64, animate bool) {
+func (v *ScrollView) SetContentOffset(y float64, animate bool, done func()) {
 	v.ScrolledAt = time.Now()
 	v.YOffset = y
 	if animate {
-		v.SetYContentOffsetAnimated(y, nil)
+		v.SetYContentOffsetAnimated(y, done)
 		return
 	}
 	v.SetYContentOffset(y)
