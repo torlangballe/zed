@@ -7,7 +7,6 @@ import (
 	"github.com/torlangballe/zed/zui/zfields"
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
-	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -47,11 +46,11 @@ func NewAudioIconView(size zgeo.Size, path string) *AudioIconView {
 	// v.SetInteractive(false)
 	v.path = path
 	if size.IsNull() {
-		size = zgeo.SizeBoth(20)
+		size = zgeo.SizeD(24, 21)
 	}
 	v.SetMinSize(size)
 
-	v.activity = zwidgets.NewActivityView(size, zstyle.Gray1(0.1))
+	v.activity = zwidgets.NewActivityView(size)
 	v.Add(v.activity, zgeo.Center)
 
 	v.imageView = zimageview.NewWithCachedPath("images/zcore/speaker.png", size)

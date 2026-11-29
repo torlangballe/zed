@@ -6,40 +6,30 @@ import (
 	"time"
 
 	"github.com/torlangballe/zed/zui/zimageview"
-	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/ztime"
 	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
 type ActivityView struct {
-	zimageview.ImageView
+	zimageview.XImageView
 	rotationSecs  float64
 	AlwaysVisible bool
 	repeater      *ztimer.Repeater
 	start         time.Time
 }
 
-func NewActivityView(size zgeo.Size, col zgeo.Color) *ActivityView {
-	var post string
-	if !col.Valid {
-		col = zgeo.ColorBlack
-		if zstyle.Dark {
-			col = zgeo.ColorWhite
-		}
+func NewActivityView(size zgeo.Size) *ActivityView {
+	if size.IsNull() {
+		size = zgeo.SizeD(16, 14)
 	}
-	if col != zgeo.ColorBlack {
-		post = "-white"
-	}
-	path := "images/zcore/activity" + post + ".png"
+	path := "images/zcore/activity.png"
 	v := &ActivityView{}
-	if col != zgeo.ColorBlack && col != zgeo.ColorWhite {
-		v.TintColor = col
-	}
-	v.Init(v, true, nil, path, size)
+	v.Init(v, "activity", path, size)
 	v.rotationSecs = 1.5
 	v.repeater = ztimer.NewRepeater()
 	v.SetInteractive(false)
+	v.SetDefaultLightenAmountForMode()
 	v.SetAlpha(0)
 	return v
 }

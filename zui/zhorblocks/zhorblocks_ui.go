@@ -245,7 +245,7 @@ func (v *HorBlocksView) createAndSetView(i int) {
 
 	aa, _ := view.(zcontainer.AdvancedAdder)
 	if aa != nil {
-		centerSpin := zwidgets.NewActivityView(zgeo.SizeBoth(50), zgeo.ColorWhite)
+		centerSpin := zwidgets.NewActivityView(zgeo.SizeD(64, 56))
 		centerSpin.SetObjectName(spinnerName)
 		centerSpin.SetZIndex(22000)
 		aa.AddAdvanced(centerSpin, zgeo.TopCenter, zgeo.RectFromMarginSize(zgeo.SizeD(0, 40)), zgeo.SizeNull, -1, true)

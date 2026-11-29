@@ -81,7 +81,7 @@ func (a ActivityWidgeter) Create(fv *FieldView, f *Field) zview.View {
 		f.Size = zgeo.SizeBoth(20)
 	}
 	f.SetEdited = false
-	av := zwidgets.NewActivityView(f.Size, f.Styling.FGColor)
+	av := zwidgets.NewActivityView(f.Size)
 	av.AlwaysVisible = f.Visible
 	return av
 }

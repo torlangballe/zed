@@ -76,7 +76,7 @@ func newSearchView(root zview.View) *searchView {
 	})
 	bar.Add(v.SearchField, zgeo.CenterLeft|zgeo.HorExpand)
 
-	v.activity = zwidgets.NewActivityView(zgeo.SizeBoth(16), zstyle.DefaultFGColor())
+	v.activity = zwidgets.NewActivityView(zgeo.SizeNull)
 	v.activity.Start()
 	bar.Add(v.activity, zgeo.CenterRight)
 
