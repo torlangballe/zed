@@ -1398,6 +1398,26 @@ func FieldsToDict(structure any, dict *zdict.Dict, fieldParams FieldParameters) 
 	})
 }
 
+func getDictItemsFromSlice(slice reflect.Value, f *Field) (zdict.Items, error) {
+	ditems, got := slice.Interface().(zdict.Items)
+	if got {
+		return ditems, nil
+	}
+	getter, _ := slice.Interface().(zdict.ItemsGetter)
+	items := zdict.ItemsFromRowGetterSlice(slice.Interface())
+	if getter == nil && items == nil {
+		items = &zdict.Items{}
+		for i := 0; i < slice.Len(); i++ {
+			item := slice.Index(i)
+			*items = append(*items, zdict.Item{Value: item.Interface(), Name: fmt.Sprint(item.Interface())})
+		}
+	}
+	if items == nil {
+		return getter.GetItems(), nil
+	}
+	return *items, nil
+}
+
 func GetEnumFromNameOrGetter(f *Field, enumName string, owner any, rval reflect.Value) (enum zdict.Items, selected zdict.Items) {
 	if f.HasFlag(FlagEmptyEnum) {
 		eg, _ := owner.(EnumGetter)
@@ -1406,7 +1426,12 @@ func GetEnumFromNameOrGetter(f *Field, enumName string, owner any, rval reflect.
 		}
 		enum = eg.GetEnum(f.FieldName)
 	} else if f.LocalEnum != "" {
-		enum = GetEnum(f.Enum)
+		ei, findex := FindLocalFieldWithFieldName(owner, f.LocalEnum)
+		if findex != -1 {
+			enum, _ = getDictItemsFromSlice(ei, f)
+		}
+	} else if enumName != "" {
+		enum = GetEnum(enumName)
 	}
 	if len(enum) > 0 {
 		isMultiSelect := (rval.Kind() == reflect.Slice)

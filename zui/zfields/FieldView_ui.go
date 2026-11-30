@@ -1813,26 +1813,6 @@ func getColumnsForTime(f *Field) int {
 	return c - 1
 }
 
-func getDictItemsFromSlice(slice reflect.Value, f *Field) (zdict.Items, error) {
-	ditems, got := slice.Interface().(zdict.Items)
-	if got {
-		return ditems, nil
-	}
-	getter, _ := slice.Interface().(zdict.ItemsGetter)
-	items := zdict.ItemsFromRowGetterSlice(slice.Interface())
-	if getter == nil && items == nil {
-		items = &zdict.Items{}
-		for i := 0; i < slice.Len(); i++ {
-			item := slice.Index(i)
-			*items = append(*items, zdict.Item{Value: item.Interface(), Name: fmt.Sprint(item.Interface())})
-		}
-	}
-	if items == nil {
-		return getter.GetItems(), nil
-	}
-	return *items, nil
-}
-
 func (v *FieldView) makeRadioButtonGroup(f *Field, rval reflect.Value) zview.View {
 	stack := zcontainer.StackViewVert(f.FieldName)
 	// stack.SetSpacing(44)
