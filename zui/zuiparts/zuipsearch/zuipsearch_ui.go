@@ -13,6 +13,7 @@ import (
 	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zgridlist"
 	"github.com/torlangballe/zed/zui/zimageview"
+	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zstyle"
@@ -81,6 +82,13 @@ func newSearchView(root zview.View) *searchView {
 	bar.Add(v.back, zgeo.CenterLeft)
 
 	v.SearchField = ztext.NewSearchField(ztext.Style{}, 15, false)
+	v.SearchField.TextView.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool {
+		if down && km.Key == zkeyboard.KeyDownArrow && km.Modifier == zkeyboard.ModifierNone && len(v.rows) != 0 {
+			v.list.Focus(true)
+			return true
+		}
+		return false
+	})
 	v.SearchField.SetValueHandler("", func(edited bool) {
 		removeHoverOverlay()
 		text := v.SearchField.Text()
@@ -112,6 +120,7 @@ func newSearchView(root zview.View) *searchView {
 	}
 	v.list.HandleHoverOverFunc = v.handleHover
 	v.list.HandleReturnInRow = v.handleReturnInRow
+	v.list.HandleRowDoubleTappedFunc = v.handleReturnInRow
 	v.Add(v.list, zgeo.TopLeft|zgeo.Expand)
 	v.AddOnRemoveFunc(removeHoverOverlay)
 
@@ -155,7 +164,7 @@ func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
 		hoverOverlay.SetInteractive(false) // so it doesn't take the pointer from what's under it
 		hoverOverlay.SetSearchable(false)
 		hoverOverlay.SetColor(zgeo.ColorYellow)
-		hoverOverlay.OutsideDropStroke(2, zgeo.ColorBlack) // black outline so the yellow text reads on any background
+		hoverOverlay.OutsideDropStroke(1, zgeo.ColorBlack) // black outline so the yellow text reads on any background
 		// 2px black, 3px yellow, 2px black, inside the overlay's rect, as inset shadows; earlier ones are drawn on top.
 		// The overlay is 7 pixels bigger than the view on each side, so the lines are outside it.
 		hoverOverlay.SetJSStyle("boxShadow", "inset 0 0 0 2px black, inset 0 0 0 5px "+zgeo.ColorYellow.Hex()+", inset 0 0 0 7px black")
@@ -186,8 +195,8 @@ func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
 		}
 		hoverOverlay.SetTextAlignment(zgeo.Center)
 	}
-	hoverOverlay.SetFont(zgeo.FontNice(zgeo.FontDefaultSize*2, zgeo.FontStyleNormal))
-	hoverOverlay.SetMargin(zgeo.RectFromMarginSize(zgeo.SizeBoth(4)))
+	hoverOverlay.SetFont(zgeo.FontNice(zgeo.FontDefaultSize*1.5, zgeo.FontStyleNormal))
+	hoverOverlay.SetMargin(zgeo.RectXY2(0, 0, -1, -2)
 	hoverOverlay.SetText(text)
 	animateHoverOverlayTo(r)
 	hoverOverlay.Show(true)
