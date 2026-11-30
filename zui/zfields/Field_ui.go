@@ -99,7 +99,13 @@ func AddPlatonicFieldSearchItem(ctx context.Context, parent *zuiparts.SearchItem
 		desc = finfo.Field.Description
 	}
 	title := finfo.Field.TitleOrName()
-	parent.AddChild(searchText, ptype, title, finfo.Field.FieldName, "", finfo.StructField.Type, desc)
+	si := parent.MakeChild(searchText, ptype, title, finfo.Field.FieldName, "", finfo.StructField.Type, desc, false)
+	if finfo.Field.Enum != "" {
+		for _, item := range GetEnum(finfo.Field.Enum) {
+			si.AddChild(searchText, zuiparts.NormalField, item.Name, item.Name, "", reflect.TypeOf(item.Value), "")
+		}
+	}
+	parent.AddIfMatch(si)
 }
 
 func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params FieldParameters, fields []Field, parent *zuiparts.SearchItem, searchText string) {
@@ -123,7 +129,15 @@ func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params F
 		}
 		var text string
 		uis, stringer := rval.Interface().(UIStringer)
-		if stringer {
+		if each.Field.Enum != "" || each.Field.LocalEnum != "" {
+			si := parent.MakeChild(searchText, ptype, "!"+labelTitle, each.Field.FieldName, "", rval.Type(), "", false)
+			_, selected := GetEnumFromNameOrGetter(each.Field, each.Field.Enum, structure, rval)
+			for _, item := range selected {
+				si.AddChild(searchText, zuiparts.NormalField, "!"+item.Name, item.Name, item.Name, reflect.TypeOf(item.Value), "")
+			}
+			parent.AddIfMatch(si)
+			return true
+		} else if stringer {
 			text = uis.ZUIString(false)
 		} else if rval.Kind() == reflect.Slice {
 			// TODO: do it!
@@ -139,3 +153,4 @@ func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params F
 		return true
 	})
 }
+
