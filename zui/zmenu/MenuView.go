@@ -86,7 +86,7 @@ func (v *MenuView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
 		w += 5
 	}
 	s = zgeo.SizeD(w, menuViewHeight)
-	s.H += 4 // 8
+	// s.H += 2 // 8
 	max = s
 	if v.maxWidth == 0 || len(v.items) == 0 {
 		max.W = 0

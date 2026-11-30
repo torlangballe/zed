@@ -96,7 +96,6 @@ type MenuedOItem struct {
 	IsSeparator bool
 	IsDebug     bool
 	Function    func()
-	// SearchableSubView zuiparts.SearchableItemsGetter
 }
 
 var (

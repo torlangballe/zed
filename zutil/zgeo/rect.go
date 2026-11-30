@@ -514,6 +514,16 @@ func (r Rect) ExpandedToInt() Rect {
 	return ir
 }
 
+func (r Rect) ShrunkToInt() Rect {
+	var ir Rect
+	ir.Pos.X = math.Ceil(r.Pos.X)
+	ir.Pos.Y = math.Ceil(r.Pos.Y)
+	ir.Size.W = math.Floor(r.Size.W)
+	ir.Size.H = math.Floor(r.Size.H)
+
+	return ir
+}
+
 // Swapped returns a Rect where the vertical and horizontal components are swapped
 func (r Rect) Swapped() Rect {
 	return Rect{Pos: r.Pos.Swapped(), Size: r.Size.Swapped()}
