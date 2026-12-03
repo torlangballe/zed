@@ -219,7 +219,10 @@ func presentLoaded(win *zwindow.Window, v, outer zview.View, attributes Attribut
 			size.H += zwindow.BarHeight()
 			//			o := WindowOptions{URL: "about:blank", Pos: &rect.Pos, Size: size, ID: attributes.WindowID}
 			o := attributes.Options
-			o.Pos = &rect.Pos
+			// rect is aligned in win's content rect at 0,0, but a new window's pos is in screen coordinates,
+			// so align in win's rect on the screen, and keep it on the screen.
+			r := win.Rect().Align(size, attributes.Alignment, zgeo.SizeNull).MovedInto(zscreen.GetMain().UsableRect)
+			o.Pos = &r.Pos
 			o.Size = size
 			win = zwindow.Open(o)
 			if win == nil {
