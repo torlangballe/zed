@@ -5,7 +5,6 @@ package zwidgets
 import (
 	"context"
 	"reflect"
-	"strings"
 
 	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zapp"
@@ -19,10 +18,8 @@ import (
 	"github.com/torlangballe/zed/zui/zweb"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
-	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zmarkdown"
 	"github.com/torlangballe/zed/zutil/zstr"
-	"github.com/torlangballe/zed/zutil/ztimer"
 )
 
 // https://apple.stackexchange.com/questions/365857/create-system-preferences-url-to-privacy-files-and-folders-in-10-15-catalina
@@ -136,7 +133,6 @@ func DocumentationViewNew(minSize zgeo.Size) *DocumentationView {
 
 func DocumentationViewPresent(doc, anchor, highlight string, modal bool, done func()) error {
 	path := zapp.MakeMarkdownURL(doc, anchor, highlight, false)
-	zlog.Info("DocPresent:", path)
 	if DocumentationShowInBrowser {
 		opts := zwindow.Options{
 			URL: path,
@@ -149,7 +145,7 @@ func DocumentationViewPresent(doc, anchor, highlight string, modal bool, done fu
 	if zwindow.ExistsActivate(opts.ID) {
 		return nil
 	}
-	v := DocumentationViewNew(zgeo.SizeD(980, 800))
+	v := DocumentationViewNew(zgeo.SizeD(980, 1200))
 
 	attr := zpresent.AttributesDefault()
 	attr.Options = opts
@@ -162,14 +158,8 @@ func DocumentationViewPresent(doc, anchor, highlight string, modal bool, done fu
 		if win == nil {
 			return
 		}
-		// zlog.Info("SetCookie", path, DocumentationCookieMap)
 		v.WebView.SetCookies(DocumentationCookieMap)
 		v.WebView.SetURL(path)
-		if strings.Contains(path, "#") {
-			ztimer.StartIn(0.5, func() {
-				v.WebView.SetURL(path)
-			})
-		}
 		if done != nil {
 			done()
 		}
