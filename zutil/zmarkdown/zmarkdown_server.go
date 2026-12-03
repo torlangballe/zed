@@ -95,18 +95,23 @@ func (m *MarkdownConverter) ConvertToHTML(w io.Writer, name string) error {
 	if err != nil {
 		return zlog.Error("building doc", name, err)
 	}
-	return m.ConvertToHTMLFromString(w, fullmd, name)
+	return m.ConvertToHTMLFromString(w, m.Preprocess(fullmd, name), name)
 }
 
+// Preprocess executes md as a template with m's FuncMap and Variables.
+func (m *MarkdownConverter) Preprocess(md, name string) string {
+	templater := &Templater{TeXFontSize: 14, DPI: 144}
+	return templater.Preprocess(m, md, name)
+}
+
+// ConvertToHTMLFromString writes HeaderMD and fullmd as HTML to w. fullmd must already be templated with Preprocess.
 func (m *MarkdownConverter) ConvertToHTMLFromString(w io.Writer, fullmd, name string) error {
 	var extensions = blackfriday.NoIntraEmphasis | blackfriday.Tables | blackfriday.FencedCode |
 		blackfriday.Autolink | blackfriday.Strikethrough | blackfriday.SpaceHeadings |
 		blackfriday.HeadingIDs | blackfriday.AutoHeadingIDs | blackfriday.BackslashLineBreak |
 		blackfriday.DefinitionLists | blackfriday.HardLineBreak
 
-	templater := &Templater{TeXFontSize: 14, DPI: 144}
-
-	input := templater.Preprocess(m, m.HeaderMD+fullmd, name)
+	input := m.HeaderMD + fullmd
 	params := blackfriday.HTMLRendererParameters{}
 	params.Title = name
 	params.Flags = blackfriday.CompletePage | blackfriday.HrefTargetBlank
@@ -364,6 +369,7 @@ func (m *MarkdownConverter) ServeAsHTML(w http.ResponseWriter, req *http.Request
 
 	_, _, stub, _ := zfile.Split(spath)
 	zrest.AddCORSHeaders(w, req)
+	input = m.Preprocess(input, stub)
 	if isRaw {
 		_, err = w.Write([]byte(input))
 		return
