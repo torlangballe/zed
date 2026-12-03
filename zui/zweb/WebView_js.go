@@ -1,6 +1,8 @@
 package zweb
 
 import (
+	"syscall/js"
+
 	"github.com/torlangballe/zed/zui/zalert"
 	"github.com/torlangballe/zed/zui/zdom"
 	"github.com/torlangballe/zed/zui/zwindow"
@@ -24,12 +26,18 @@ func (v *WebView) init(minSize zgeo.Size, isFrame bool) {
 	}
 	v.Element = zdom.DocumentJS.Call("createElement", stype)
 	v.Element.Set("id", "ifrm")
+	v.Element.Set("overflow", "auto")
+	v.Element.Set("style", "position:absolute")
 	if isFrame {
 		v.Element.Set("allow", "encrypted-media")
 		v.Element.Set("frameBorder", "0")
+		// The browser jumps to a #fragment before images etc are loaded and laid out, so it ends up in the wrong place.
+		// Re-scroll to the fragment's element once everything is loaded.
+		v.Element.Call("addEventListener", "load", js.FuncOf(func(this js.Value, args []js.Value) any {
+			v.scrollToURLFragment()
+			return nil
+		}))
 	}
-	v.Element.Set("overflow", "auto")
-	v.Element.Set("style", "position:absolute")
 	// doc := v.Element.Get("document")
 	// zlog.Info("Doc:", doc.IsUndefined())
 	v.SetObjectName("webview") // must be after creation
@@ -55,6 +63,23 @@ func (v *WebView) init(minSize zgeo.Size, isFrame bool) {
 		return true
 	})
 	v.AddOnRemoveFunc(repeater.Stop)
+}
+
+func (v *WebView) scrollToURLFragment() {
+	contentDoc := v.JSGet("contentDocument")
+	if contentDoc.IsUndefined() || contentDoc.IsNull() {
+		return // cross-origin, can't access
+	}
+	hash := contentDoc.Get("location").Get("hash").String()
+	if len(hash) < 2 {
+		return
+	}
+	id := js.Global().Call("decodeURIComponent", hash[1:])
+	e := contentDoc.Call("getElementById", id)
+	if e.IsNull() {
+		return
+	}
+	e.Call("scrollIntoView")
 }
 
 func (v *WebView) SetRect(r zgeo.Rect) {
