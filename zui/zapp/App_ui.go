@@ -18,6 +18,7 @@ import (
 	"github.com/torlangballe/zed/zutil/zlocale"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zmarkdown"
+	"github.com/torlangballe/zed/zutil/zprocess"
 	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztime"
 	"github.com/torlangballe/zed/zutil/ztimer"
@@ -29,9 +30,10 @@ type nativeApp struct {
 const offsetKey = "zui.ServerTimeOffset"
 
 var (
-	ServerTimeDifference    time.Duration
-	DocumentationPathPrefix = "doc/"
-	getTimeCount            int
+	ServerTimeDifference         time.Duration
+	DocumentationPathPrefix      = "doc/"
+	MarkdownFilesCachedForSearch = zprocess.NewOnceWait()
+	getTimeCount                 int
 )
 
 func NewCurrentTimeLabel() *zlabel.Label {
@@ -133,6 +135,7 @@ func CacheMarkdownFilesForSearch() {
 	for _, fname := range MarkdownFileNames {
 		setMarkdownAsCachedSearchableItems(fname)
 	}
+	MarkdownFilesCachedForSearch.Done()
 }
 
 func setMarkdownAsCachedSearchableItems(docPath string) {
