@@ -588,11 +588,7 @@ func (v *TableView[S]) NavigateWithin(crumbPath, searchText string, done func(su
 	}
 	crumbPath = rowsPath
 	rowID := zuiparts.ExtractCrumb(&crumbPath)
-	v.Grid.ScrollToCell(rowID, false, nil)
-	ztimer.StartIn(0.1, func() { // let the scroll take effect before laying out
-		v.Grid.LayoutCells(false) // creates the cells now visible
-		done(v.Grid.CellView(rowID), crumbPath)
-	})
+	done(v.Grid.ScrollToCellAndLayout(rowID), crumbPath)
 }
 
 func (v *TableView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
