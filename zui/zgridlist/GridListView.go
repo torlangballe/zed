@@ -1226,6 +1226,15 @@ func (v *GridListView) ScrollToCell(cellID string, animate bool, animateDone fun
 	}
 }
 
+// ScrollToCellAndLayout scrolls to cellID without animation, creates the cells now visible, and returns the cell's
+// view, or nil if there is no such cell. Setting the scroll offset takes effect at once, so this doesn't wait
+// for the scroll event that would otherwise trigger the layout.
+func (v *GridListView) ScrollToCellAndLayout(cellID string) zview.View {
+	v.ScrollToCell(cellID, false, nil)
+	v.LayoutCells(false)
+	return v.CellView(cellID)
+}
+
 func (v *GridListView) moveHover(incX, incY int, mod zkeyboard.Modifier) bool {
 	var sx, sy int
 	var fid string
