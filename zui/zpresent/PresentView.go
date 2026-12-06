@@ -122,6 +122,15 @@ func PresentView(v zview.View, attributes Attributes) {
 	// zlog.Info("PresentView:", v.Native().Hierarchy(), attributes.Alignment)
 	win := zwindow.GetMain()
 	w := zwindow.Current()
+	if attributes.PlaceOverView != nil { // Current() is the focused window, which might not be the one the view is in
+		ow := zwindow.FromNativeView(attributes.PlaceOverView.Native())
+		if ow != nil && ow != w {
+			ow.Activate(true) // bring it to front, so what we present isn't hidden behind the focused window
+		}
+		if ow != nil {
+			w = ow
+		}
+	}
 	if w != nil {
 		win = w
 	}
@@ -168,10 +177,7 @@ func presentLoaded(win *zwindow.Window, v, outer zview.View, attributes Attribut
 			r := rect
 			full := fullRect
 			center := full.Center()
-			if attributes.PlaceOverView != nil {
-				zlog.Assert(attributes.Alignment != zgeo.AlignmentNone, v.Native().Hierarchy())
-				r = attributes.PlaceOverView.Native().AbsoluteRect().Align(size, attributes.Alignment, attributes.PlaceOverMargin)
-			} else if attributes.Pos != nil {
+			if attributes.Pos != nil { // Pos before PlaceOverView, as PlaceOverView might be set just to get its window
 				if attributes.Alignment == zgeo.AlignmentNone {
 					if attributes.Pos.X > center.X {
 						attributes.Alignment = zgeo.Left
@@ -190,6 +196,9 @@ func presentLoaded(win *zwindow.Window, v, outer zview.View, attributes Attribut
 					av := attributes.Alignment.FlippedVertical()
 					attributes.ModalCornerSides = []zgeo.Alignment{ah, av, attributes.Alignment}
 				}
+			} else if attributes.PlaceOverView != nil {
+				zlog.Assert(attributes.Alignment != zgeo.AlignmentNone, v.Native().Hierarchy())
+				r = attributes.PlaceOverView.Native().AbsoluteRect().Align(size, attributes.Alignment, attributes.PlaceOverMargin)
 			}
 			full.Size.W -= win.ScrollBarSize() // scroll bare seems to be on top of everything, let's get out of the way
 			r = r.MovedInto(full)
