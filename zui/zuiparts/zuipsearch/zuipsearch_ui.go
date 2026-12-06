@@ -23,7 +23,6 @@ import (
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
-	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zmath"
 	"github.com/torlangballe/zed/zutil/zstr"
 )
@@ -51,10 +50,13 @@ type PartsSearchIcon struct {
 	root zview.View
 }
 
-// hoverOverlay outlines the view found for the hovered row. It's a free cell in zuiparts.GUIRoot,
+// hoverOverlay outlines the view found for the hovered row. It's a free cell in zuiparts.GUIRoot (or a popup, see overlayRootFor),
 // added on the first hover over a row and then reused, placed with SetRect, as its AlignmentNone cell isn't arranged.
 // It's hidden when hovering out of the rows, and removed when the search view is removed.
 var hoverOverlay *zlabel.Label
+
+// hoverOverlayRoot is the view hoverOverlay is a free cell in.
+var hoverOverlayRoot zview.View
 
 func NewPartsSearchIcon(root zview.View) *PartsSearchIcon {
 	v := &PartsSearchIcon{}
@@ -140,7 +142,6 @@ func (v *searchView) handleHover(id string) {
 		hideHoverOverlay()
 		return
 	}
-	zlog.Info("HoverFind:", view.Native().Hierarchy(), crumbsLeft, dir)
 	var text string
 	if crumbsLeft != "" {
 		text = "⋮" // the match is further in, in something not shown, like an unselected tab
@@ -153,10 +154,13 @@ func (v *searchView) handleHover(id string) {
 // a hoverArrowStripSize strip at that edge of view, with triangles pointing that way.
 func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
 	const hoverArrowStripSize = 40
-	root := zuiparts.GUIRoot
+	root := overlayRootFor(view)
 	adder, _ := root.(zcontainer.AdvancedAdder)
 	if adder == nil {
 		return
+	}
+	if hoverOverlay != nil && hoverOverlayRoot != root { // view is somewhere else, like in a popup, so move the overlay there
+		removeHoverOverlay()
 	}
 	if hoverOverlay == nil {
 		hoverOverlay = zlabel.New("")
@@ -171,6 +175,7 @@ func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
 		hoverOverlay.SetCorner(8)
 		hoverOverlay.SetJSStyle("boxSizing", "border-box") // so the margin (CSS padding) is inside the rect, not added to it
 		adder.AddAdvanced(hoverOverlay, zgeo.AlignmentNone, zgeo.RectNull, zgeo.SizeNull, -1, true)
+		hoverOverlayRoot = root
 	}
 	// AbsoluteRect is in window coordinates; the overlay is placed in root's scrolled content.
 	hoverOverlay.SetTextAlignment(zgeo.BottomRight)
@@ -196,7 +201,7 @@ func showHoverOverlay(view zview.View, text string, dir zgeo.Alignment) {
 		hoverOverlay.SetTextAlignment(zgeo.Center)
 	}
 	hoverOverlay.SetFont(zgeo.FontNice(zgeo.FontDefaultSize*1.5, zgeo.FontStyleNormal))
-	hoverOverlay.SetMargin(zgeo.RectXY2(0, 0, -1, -2)
+	hoverOverlay.SetMargin(zgeo.RectFromXY2(0, 0, 8, 12))
 	hoverOverlay.SetText(text)
 	animateHoverOverlayTo(r)
 	hoverOverlay.Show(true)
@@ -237,12 +242,24 @@ func hideHoverOverlay() {
 	}
 }
 
-// removeHoverOverlay removes hoverOverlay from zuiparts.GUIRoot, if added.
+// overlayRootFor is zuiparts.GUIRoot, or if view is in a modal popup, the popup's top view.
+// Otherwise the overlay would be behind the popup's blocker, which is added to the window after GUIRoot.
+func overlayRootFor(view zview.View) zview.View {
+	nv := view.Native()
+	for _, p := range nv.AllParents() {
+		if p.ObjectName() == "$blocker" {
+			return nv.RootParent(true).View
+		}
+	}
+	return zuiparts.GUIRoot
+}
+
+// removeHoverOverlay removes hoverOverlay from the view it was added to, if added.
 func removeHoverOverlay() {
 	if hoverOverlay == nil {
 		return
 	}
-	remover, _ := zuiparts.GUIRoot.(interface {
+	remover, _ := hoverOverlayRoot.(interface {
 		RemoveChild(subView zview.View, callRemoveFuncs bool)
 	})
 	if remover != nil {
@@ -398,7 +415,11 @@ func OpenSearchWindow(root zview.View, text string) {
 	att.Alignment = zgeo.TopRight | zgeo.HorOut | zgeo.VertExpand | zgeo.VertShrink
 	att.RelativeToWindow = zwindow.FromNativeView(root.Native())
 	if att.RelativeToWindow != nil {
-		att.RelativeToWindow.AddFocusHandler(v, true, hideHoverOverlay) // v owns it, so it's removed with v
+		att.RelativeToWindow.AddFocusHandler(v, true, func() { // v owns it, so it's removed with v
+			if hoverOverlayRoot == zuiparts.GUIRoot { // not for one in a popup, as showing the popup focuses the window
+				hideHoverOverlay()
+			}
+		})
 	}
 	att.FocusView = v.SearchField.TextView
 	att.PresentedFunc = func(win *zwindow.Window) {
