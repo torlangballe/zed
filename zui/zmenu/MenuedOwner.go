@@ -80,6 +80,7 @@ type MenuedOwner struct {
 	fixedItems                []MenuedOItem
 	hasShortcut               bool
 	currentPopupStack         *zcontainer.StackView
+	currentList               *zgridlist.GridListView // the popup's list while it is open
 	needsSave                 bool
 	isRemoved                 bool
 }
@@ -549,9 +550,20 @@ const (
 )
 
 func (o *MenuedOwner) popup() {
+	o.popupScrolledTo("", nil)
+}
+
+// popupScrolledTo opens the popup. If shown isn't nil, it scrolls to the row for item name crumb, and calls shown with the
+// row's view (nil if there is no such row) once the popup is presented.
+func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	allAction := true
 	o.hasShortcut = false
-	o.popupItems = o.getItems()
+	setItems := func() { o.popupItems = o.getItems() }
+	if shown != nil { // opened by search navigation: get all items, like the search did, so the row searched for is there
+		zuiparts.WithSearchItemsMode(setItems)
+	} else {
+		setItems()
+	}
 	for _, item := range o.popupItems {
 		if !item.IsAction {
 			allAction = false
@@ -564,6 +576,7 @@ func (o *MenuedOwner) popup() {
 	o.currentPopupStack = stack
 	stack.SetMargin(zgeo.RectFromXY2(0, topMarg, 0, -bottomMarg))
 	list := zgridlist.NewView("menu-list")
+	o.currentList = list
 	list.SetMargin(zgeo.RectFromXY2(0, 0, -8, 0))
 	list.FocusWidth = 0
 	list.JSSet("className", "znofocus")
@@ -637,7 +650,6 @@ func (o *MenuedOwner) popup() {
 	if len(o.popupItems) < 20 {
 		list.ShowBar = false
 	}
-
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
 		if list.CurrentHoverID != "" && km.Key.IsReturnish() {
 			list.SelectCell(list.CurrentHoverID, true, false, nil)
@@ -742,18 +754,26 @@ func (o *MenuedOwner) popup() {
 	if o.View != nil {
 		nv := o.View.Native()
 		pos = nv.AbsoluteRect().Pos
+		att.PlaceOverView = o.View // so it's presented in o.View's window, not the focused one
 	}
 	att.Pos = &pos
 	//	list.Focus(true)
 	att.PresentedFunc = func(win *zwindow.Window) {
 		if win == nil {
+			if shown != nil {
+				shown(nil)
+			}
 			return
 		}
 		ztimer.StartIn(0.1, func() {
 			list.Focus(true)
 		})
+		if shown != nil {
+			shown(list.ScrollToCellAndLayout(o.rowIDForCrumb(crumb)))
+		}
 	}
 	att.ClosedFunc = func(dismissed bool) {
+		o.currentList = nil
 		if !dismissed || o.IsMultiple { // if multiple, we handle any select/deselect done
 			o.UpdateTitleAndImage()
 			if o.ClosedFunc != nil {
@@ -763,6 +783,56 @@ func (o *MenuedOwner) popup() {
 		}
 	}
 	zpresent.PresentView(stack, att)
+}
+
+// markPopupRow places a search match overlay over row in stack. It's a free child of stack, so it is
+// removed with the popup, and it isn't interactive, so the row can still be pressed.
+// NavigateWithin opens the popup for a menu/<item name> crumbPath, scrolled to the row, and calls done with the row's view.
+// The row is marked by the caller, using FindChildWithCrumbs to find it.
+func (o *MenuedOwner) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
+	if zuiparts.ExtractCrumb(&crumbPath) != "menu" {
+		done(nil, crumbPath)
+		return
+	}
+	crumb := zuiparts.ExtractCrumb(&crumbPath)
+	if o.View != nil {
+		o.MinWidth = o.View.Rect().Size.W
+	}
+	o.popupScrolledTo(crumb, func(row zview.View) {
+		done(row, crumbPath)
+	})
+}
+
+// FindChildWithCrumbs finds the row view in a menu/<item name> crumbPath, if the popup is open and the row is created.
+func (o *MenuedOwner) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+	rest := crumbPath
+	if o.currentList == nil || zuiparts.ExtractCrumb(&rest) != "menu" {
+		return nil, crumbPath, zgeo.AlignmentNone
+	}
+	id := o.rowIDForCrumb(zuiparts.ExtractCrumb(&rest))
+	if id == "" {
+		return nil, crumbPath, zgeo.AlignmentNone
+	}
+	if rest != "" {
+		id += "/" + rest
+	}
+	child, crumbPathLeft, dir = o.currentList.FindChildWithCrumbs(o.currentList, id)
+	if child == nil {
+		return nil, crumbPath, dir
+	}
+	return child, crumbPathLeft, dir
+}
+
+// rowIDForCrumb returns the id of the open popup's row for the item named crumb, or "" if it has none.
+// The name is the crumb, not the index, as the items when searching can differ from the ones when opening,
+// like actions that need a selection.
+func (o *MenuedOwner) rowIDForCrumb(crumb string) string {
+	for i, item := range o.popupItems {
+		if item.Name == crumb {
+			return strconv.Itoa(i)
+		}
+	}
+	return ""
 }
 
 func (o *MenuedOwner) ClosePopup() {
@@ -937,7 +1007,6 @@ func MenuOwningButtonCreate(menu *MenuedOwner, items []MenuedOItem, shape zshape
 	v.StrokeWidth = 1
 	v.SetTextWrap(ztextinfo.WrapTailTruncate)
 	v.SetTextColor(zstyle.DefaultFGColor())
-	v.SubPart = menu
 	menu.UpdateMenuedItems(items)
 	menu.Build(v)
 	return v
@@ -962,7 +1031,7 @@ func (o *MenuedOwner) AddSearchItems(ctx context.Context, parent *zuiparts.Searc
 		if !ditem.IsAction && ditem.Value != nil {
 			str += fmt.Sprintf(" : %v", ditem.Value)
 		}
-		si.AddChild(searchText, zuiparts.PressField, str, "row", "", reflect.TypeOf(ditem), "")
+		si.AddChild(searchText, zuiparts.PressField, str, ditem.Name, "", reflect.TypeOf(ditem), "") // crumb is the name, as the items can differ when the popup is opened, see rowIDForCrumb
 	}
 	parent.AddIfMatch(si)
 }
