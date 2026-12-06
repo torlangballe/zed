@@ -40,6 +40,32 @@ var (
 	GUIRoot zview.View
 )
 
+// searchPartOwnerFor returns view as a SearchPartOwner, or its sub part if that is one, or nil.
+func searchPartOwnerFor(view zview.View) SearchPartOwner {
+	spo, _ := view.(SearchPartOwner)
+	if spo != nil {
+		return spo
+	}
+	owner, _ := view.(zview.SubPartOwner)
+	if owner != nil {
+		spo, _ = owner.GetSubPart().(SearchPartOwner)
+	}
+	return spo
+}
+
+// NavigatorFor returns view as a Navigator, or its sub part (like a MenuedOwner) if that is one, or nil.
+func NavigatorFor(view zview.View) Navigator {
+	n, _ := view.(Navigator)
+	if n != nil {
+		return n
+	}
+	spo, _ := view.(zview.SubPartOwner)
+	if spo != nil {
+		n, _ = spo.GetSubPart().(Navigator)
+	}
+	return n
+}
+
 // GetSearchItems searches root and its children for searchText.
 // Only one search runs at a time: a new one waits for the previous (normally cancelled) one to stop.
 // Cancel ctx to stop the search; a cancelled search returns nil.
@@ -69,6 +95,15 @@ func GetSearchItems(ctx context.Context, searchText string, contextChars int, ro
 // IsGettingSearchItems is true while GetSearchItems is running.
 func IsGettingSearchItems() bool {
 	return isSearching
+}
+
+// WithSearchItemsMode calls f with IsGettingSearchItems true, so what only creates items that apply right now, like
+// actions that need a selection, creates all of them, as when searching. f must be short and not wait for anything.
+func WithSearchItemsMode(f func()) {
+	old := isSearching
+	isSearching = true
+	defer func() { isSearching = old }()
+	f()
 }
 
 func PathsForView(v zview.View) (crumbs, readable string) {
@@ -147,11 +182,11 @@ func findChildWithCrumbs(rootView zview.View, crumbPath string, stopAtNavigator 
 	var found zview.View
 	for {
 		if stopAtNavigator {
-			if _, is := view.(Navigator); is {
+			if NavigatorFor(view) != nil {
 				return view, crumbPath, zgeo.AlignmentNone
 			}
 		}
-		spo, _ := view.(SearchPartOwner)
+		spo := searchPartOwnerFor(view)
 		if spo != nil {
 			child, pathLeft, childDir := spo.FindChildWithCrumbs(view, crumbPath)
 			if child != nil {
@@ -188,6 +223,12 @@ func findChildWithCrumbs(rootView zview.View, crumbPath string, stopAtNavigator 
 }
 
 func MakeViewAtCrumbPathVisible(rootView zview.View, crumbsPath, searchText string, markSeconds float64, got func(zview.View, error)) {
+	if crumbsPath == "" && rootView != nil { // a Navigator's done gave a view with no crumbs left, like a popup's row
+		if got != nil {
+			got(rootView, nil)
+		}
+		return
+	}
 	child, crumbsLeft, _ := findChildWithCrumbs(rootView, crumbsPath, true)
 	if child == nil {
 		err := zlog.Error("View not found:", crumbsPath)
@@ -202,7 +243,7 @@ func MakeViewAtCrumbPathVisible(rootView zview.View, crumbsPath, searchText stri
 		}
 		return
 	}
-	n, _ := child.(Navigator)
+	n := NavigatorFor(child)
 	if n != nil {
 		n.NavigateWithin(crumbsLeft, searchText, func(subView zview.View, subCrumbsLeft string) {
 			if subView == nil {
