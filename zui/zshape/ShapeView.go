@@ -302,6 +302,14 @@ func (v *ShapeView) SetColor(c zgeo.Color) {
 	// zlog.Info("SV.SetColor:", zlog.Pointer(v), v.Hierarchy(), c, v.Color(), zdebug.CallingStackString())
 }
 
+func (v *ShapeView) SetSubPart(sp any) {
+	v.SubPart = sp
+}
+
+func (v *ShapeView) GetSubPart() any {
+	return v.SubPart
+}
+
 func (v *ShapeView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 	if !v.IsSearchable() {
 		return
@@ -311,10 +319,7 @@ func (v *ShapeView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchI
 		si.Type = zuiparts.FillerField
 	}
 	if recursive {
-		adder, _ := v.SubPart.(zuiparts.SearchItemsAdder)
-		if adder != nil {
-			adder.AddSearchItems(ctx, si, searchText, recursive)
-		}
+		zuiparts.AddSearchItemsIfAny(ctx, v.SubPart, si, searchText, recursive)
 	}
 	parent.AddIfMatch(si)
 }
