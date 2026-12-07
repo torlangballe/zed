@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zalert"
@@ -657,10 +659,19 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 	if len(o.popupItems) < 20 {
 		list.ShowBar = false
 	}
+	var typing typeAheadState
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
-		if list.CurrentHoverID != "" && km.Key.IsReturnish() {
-			list.SelectCell(list.CurrentHoverID, true, false, nil)
-			return true
+		if km.Key.IsReturnish() {
+			// GridListView has already put the hovered row in its selection and cleared the hover, without calling the handler
+			ids := list.SelectedIDs()
+			if len(ids) == 1 {
+				list.SelectCell(ids[0], true, false, nil)
+				return true
+			}
+			if list.CurrentHoverID != "" {
+				list.SelectCell(list.CurrentHoverID, true, false, nil)
+				return true
+			}
 		}
 		for i, item := range o.popupItems {
 			if item.Shortcut.Key == km.Key && item.Shortcut.Modifier == km.Modifier {
@@ -668,7 +679,7 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 				return true
 			}
 		}
-		return false
+		return o.typeAhead(list, km, down, &typing)
 	}
 	list.HandleSelectionChangedFunc = func() {
 		if o.IsStatic {
@@ -710,6 +721,9 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 				}
 				return
 			}
+		}
+		if !o.IsMultiple && len(ids) != 1 { // a single select menu always has a selection, so don't clear it
+			return
 		}
 		oldSelected := map[string]bool{}
 		if !o.IsMultiple {
@@ -798,6 +812,72 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 		}
 	}
 	zpresent.PresentView(stack, att)
+}
+
+// typeAheadState collects characters typed in quick succession, to find the item whose name starts with them.
+type typeAheadState struct {
+	typed string
+	last  time.Time
+}
+
+// find returns the index of the next name that starts with the characters typed, starting after current (-1 for none),
+// skipping those skip returns true for. handled is true if km was a character it consumed, even if nothing matched, and
+// index is -1 if nothing did. Typing the same character repeatedly cycles through the names starting with it.
+func (t *typeAheadState) find(names []string, skip func(i int) bool, current int, km zkeyboard.KeyMod, down bool) (index int, handled bool) {
+	r := rune(km.Key)
+	if !down || km.Modifier&^zkeyboard.ModifierShift != 0 || km.Key >= zkeyboard.KeyReturn || !unicode.IsPrint(r) || (r == ' ' && t.typed == "") {
+		return -1, false
+	}
+	now := time.Now()
+	if now.Sub(t.last) > time.Second {
+		t.typed = ""
+	}
+	t.last = now
+	t.typed += strings.ToLower(string(r))
+	chars := []rune(t.typed)
+	cycle := len(chars) > 1 && strings.Trim(t.typed, string(chars[:1])) == "" // same character repeated
+	prefix := t.typed
+	if cycle {
+		prefix = string(chars[:1])
+	}
+	start := 0
+	if current >= 0 && (cycle || len(chars) == 1) {
+		start = current + 1
+	}
+	n := len(names)
+	for k := 0; k < n; k++ {
+		i := (start + k) % n
+		if skip(i) {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(names[i]), prefix) {
+			return i, true
+		}
+	}
+	return -1, true
+}
+
+// typeAhead moves the popup's hover row to the row found by typing km, and returns true if km was a character it handled.
+func (o *MenuedOwner) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMod, down bool, t *typeAheadState) bool {
+	names := make([]string, len(o.popupItems))
+	for i, item := range o.popupItems {
+		names[i] = item.Name
+	}
+	skip := func(i int) bool {
+		item := o.popupItems[i]
+		return item.IsSeparator || item.IsDisabled || list.DisabledCells[strconv.Itoa(i)]
+	}
+	cur, err := strconv.Atoi(list.CurrentHoverID)
+	if err != nil {
+		cur = -1
+	}
+	i, handled := t.find(names, skip, cur, km, down)
+	if i != -1 {
+		id := strconv.Itoa(i)
+		list.SetHoverID(id)
+		list.ScrollToCellAndLayout(id)
+	}
+	return handled
 }
 
 // selectedRowTop returns the index of the first selected item's row, its y from the top of the popup, and its height.

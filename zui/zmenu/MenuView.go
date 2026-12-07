@@ -35,12 +35,14 @@ type MenuType interface {
 type MenuView struct {
 	zcontainer.StackView
 	Owner                      *MenuedOwner
+	typing                     typeAheadState
 	WidthFromRows              bool // if set (the default), the width is that of the widest row, otherwise it is based on the title
 	label                      *zlabel.Label
 	CurrentSelectIsProgramatic bool
 	maxWidth                   float64
 	selectedHandler            func(edited bool)
 	storeKey                   string
+	defaultValue               any // selected if nothing else is, set by NewView, UpdateItems and SetStoreKey
 }
 
 const menuViewHeight = 22.0
@@ -113,6 +115,9 @@ func (v *MenuView) init(name string, framed bool) {
 	}
 	v.Add(v.label, zgeo.CenterLeft|zgeo.HorExpand, margin)
 	v.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool {
+		if v.typeAheadSelect(km, down) {
+			return true
+		}
 		if !down && km.Key.IsReturnish() && km.Modifier == zkeyboard.ModifierNone {
 			if v.PressedHandler() != nil {
 				v.PressedHandler()()
@@ -121,6 +126,36 @@ func (v *MenuView) init(name string, framed bool) {
 		}
 		return false
 	})
+}
+
+// typeAheadSelect selects the item found by typing km when the menu is closed and has focus, like a native select does.
+// It returns true if km was a character it handled.
+func (v *MenuView) typeAheadSelect(km zkeyboard.KeyMod, down bool) bool {
+	o := v.Owner
+	if o.IsMultiple || o.IsStatic || o.CreateItemsFunc != nil || o.EditFunc != nil { // those have items that are made when needed
+		return false
+	}
+	items := o.fixedItems
+	names := make([]string, len(items))
+	cur := -1
+	for i, item := range items {
+		names[i] = getRowString(o.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+		if item.Selected && cur == -1 {
+			cur = i
+		}
+	}
+	skip := func(i int) bool { return items[i].IsSeparator || items[i].IsDisabled || items[i].IsAction }
+	i, handled := v.typing.find(names, skip, cur, km, down)
+	if i != -1 && i != cur {
+		for j := range items {
+			items[j].Selected = (j == i)
+		}
+		o.UpdateTitleAndImage()
+		if o.SelectedHandlerFunc != nil {
+			o.SelectedHandlerFunc(true)
+		}
+	}
+	return handled
 }
 
 func (v *MenuView) SetText(text string) {
@@ -203,6 +238,7 @@ func (v *MenuView) AddSeparator() {
 
 func (v *MenuView) AddItem(name string, value any) {
 	v.Owner.AddMOItem(MenuedOItem{Name: name, Value: value})
+	v.ensureSelected()
 }
 
 func (v *MenuView) RemoveItemByValue(value any) {
@@ -214,6 +250,7 @@ func (v *MenuView) RemoveItemByValue(value any) {
 		}
 	}
 	v.Owner.UpdateTitleAndImage()
+	v.ensureSelected()
 }
 
 func (v *MenuView) ChangeNameForValue(name string, value any) {
@@ -236,7 +273,12 @@ func (v *MenuView) UpdateItems(items zdict.Items, value any, isAction bool) {
 		mitems = append(mitems, m)
 	}
 	v.Owner.UpdateMenuedItems(mitems)
-	v.SelectWithValue(value)
+	if value != nil {
+		v.defaultValue = value
+	}
+	if !v.SelectWithValue(value) {
+		v.ensureSelected()
+	}
 }
 
 // SelectWithValue selects the item with value (compared as strings), and calls the selected handler as not edited.
@@ -324,14 +366,42 @@ func (v *MenuView) SetStoreKey(key string, def any) {
 		return
 	}
 	v.storeKey = key
-	a, got := zkeyvalue.DefaultStore.GetItemAsAny(v.storeKey)
-	if got {
-		if v.SelectWithValue(a) {
+	if def != nil {
+		v.defaultValue = def
+	}
+	if a, got := zkeyvalue.DefaultStore.GetItemAsAny(key); got && v.SelectWithValue(a) {
+		return
+	}
+	v.ensureSelected()
+}
+
+// ensureSelected makes sure an item is selected if there are any: the stored value, else the default value, else the first item.
+// It is called whenever items change, since they might not be there yet when store key and default are set.
+func (v *MenuView) ensureSelected() {
+	items := v.Owner.fixedItems
+	if len(items) == 0 || v.Owner.SelectedItem() != nil {
+		return
+	}
+	if v.storeKey != "" {
+		a, got := zkeyvalue.DefaultStore.GetItemAsAny(v.storeKey)
+		if got && v.SelectWithValue(a) {
 			return
 		}
 	}
-	if len(v.Owner.fixedItems) != 0 && v.Owner.SelectedValue() == nil {
-		v.SelectWithValue(def)
+	if v.SelectWithValue(v.defaultValue) {
+		return
+	}
+	for _, item := range items {
+		if !item.IsSeparator && !item.IsAction {
+			v.SelectWithValue(item.Value)
+			if v.Owner.SelectedItem() == nil { // value is nil, so can't be selected by it
+				for i := range items {
+					items[i].Selected = (items[i].Name == item.Name)
+				}
+				v.Owner.UpdateTitleAndImage()
+			}
+			return
+		}
 	}
 }
 
