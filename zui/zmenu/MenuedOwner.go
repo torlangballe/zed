@@ -761,7 +761,15 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 	if o.View != nil {
 		nv := o.View.Native()
 		pos = nv.AbsoluteRect().Pos
-		att.PlaceOverView = o.View // so it's presented in o.View's window, not the focused one
+		att.PlaceOverView = o.View                  // so it's presented in o.View's window, not the focused one
+		if shown == nil && len(o.popupItems) < 20 { // not scrolling, so row positions are known before layout
+			index, rowTop, rowH, found := o.selectedRowTop(list)
+			if found { // put the selected row over the button. Alignment makes pos the popup's top-left corner
+				pos.Y -= rowTop - (nv.Rect().Size.H-rowH)/2
+				att.Alignment = zgeo.Right | zgeo.Bottom
+				list.CurrentHoverID = strconv.Itoa(index)
+			}
+		}
 	}
 	att.Pos = &pos
 	//	list.Focus(true)
@@ -790,6 +798,19 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 		}
 	}
 	zpresent.PresentView(stack, att)
+}
+
+// selectedRowTop returns the index of the first selected item's row, its y from the top of the popup, and its height.
+func (o *MenuedOwner) selectedRowTop(list *zgridlist.GridListView) (index int, top, height float64, found bool) {
+	top = topMarg
+	for i, item := range o.popupItems {
+		h := list.CellHeightFunc(strconv.Itoa(i))
+		if item.Selected && !item.IsAction && !item.IsSeparator {
+			return i, top, h, true
+		}
+		top += h
+	}
+	return 0, 0, 0, false
 }
 
 // markPopupRow places a search match overlay over row in stack. It's a free child of stack, so it is
