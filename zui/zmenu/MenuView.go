@@ -8,16 +8,20 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/torlangballe/zed/zui/zcontainer"
+	"github.com/torlangballe/zed/zui/zimageview"
+	"github.com/torlangballe/zed/zui/zkeyboard"
+	"github.com/torlangballe/zed/zui/zlabel"
+	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztextinfo"
 	"github.com/torlangballe/zed/zui/zuiparts"
-	"github.com/torlangballe/zed/zui/zview"
-	"github.com/torlangballe/zed/zutil/zdevice"
 	"github.com/torlangballe/zed/zutil/zdict"
 	"github.com/torlangballe/zed/zutil/zfloat"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zkeyvalue"
-	"github.com/torlangballe/zed/zutil/zwords"
 )
+
+// File created by Claude claude-sonnet-5-5 on behalf of Tor Langballe
 
 const MenuSeparatorID = "$sep"
 
@@ -25,39 +29,253 @@ type MenuType interface {
 	UpdateItems(items zdict.Items, valuesSlicePtr any, isAction bool)
 }
 
+// MenuView is a button that pops up a menu of items, using its Owner, and shows a title label and, if framed, a corner, stroke and
+// a free child arrows image. It is created by NewView, that selects a single value from zdict items,
+// or by NewViewWithOwner, where the caller sets up the owner and items.
 type MenuView struct {
-	zview.NativeView
-	StoreKey                   string
-	RowFormat                  string
+	zcontainer.StackView
+	Owner                      *MenuedOwner
+	WidthFromRows              bool // if set (the default), the width is that of the widest row, otherwise it is based on the title
+	label                      *zlabel.Label
 	CurrentSelectIsProgramatic bool
 	maxWidth                   float64
 	selectedHandler            func(edited bool)
-	items                      zdict.Items
-	currentValue               any
 	storeKey                   string
 }
 
-var menuViewHeight = 21.0
+const menuViewHeight = 22.0
+
+func NewView(name string, items zdict.Items, value any) *MenuView {
+	v := &MenuView{WidthFromRows: true}
+	v.Owner = NewMenuedOwner()
+	v.Owner.Name = name
+	v.Owner.SetTitle = true
+	v.init(name, true)
+	v.Owner.UpdateMenuedItems(nil)
+	v.Owner.Build(v)
+	v.Owner.SelectedHandlerFunc = v.handleOwnerSelected // after Build, which calls it
+	if len(items) > 0 {
+		v.UpdateItems(items, value, false)
+	}
+	return v
+}
+
+// NewViewWithOwner creates a framed MenuView that opens owner's popup with items when pressed, showing its title and selection.
+// The items, selection and handlers are all handled by owner, so the zdict item based methods of MenuView aren't used.
+func NewViewWithOwner(owner *MenuedOwner, items []MenuedOItem) *MenuView {
+	v := &MenuView{Owner: owner, WidthFromRows: true}
+	v.init(menuViewName(owner), true)
+	owner.UpdateMenuedItems(items)
+	owner.Build(v)
+	return v
+}
+
+// NewImageViewWithOwner creates a MenuView with only an image, that opens owner's popup with items when pressed.
+func NewImageViewWithOwner(owner *MenuedOwner, items []MenuedOItem, imagePath string, size zgeo.Size) *MenuView {
+	v := &MenuView{Owner: owner} // image only, so width isn't from rows
+	v.init(menuViewName(owner), false)
+	iv := zimageview.XNew("image", imagePath, size)
+	iv.SetInteractive(false)
+	v.AddAdvanced(iv, zgeo.Center, zgeo.RectNull, zgeo.SizeNull, -1, true)
+	owner.UpdateMenuedItems(items)
+	owner.Build(v)
+	return v
+}
+
+func menuViewName(owner *MenuedOwner) string {
+	if owner.Name == "" {
+		return "menu"
+	}
+	return owner.Name
+}
+
+// init sets up v. If framed, it gets a corner, stroke and arrows.
+func (v *MenuView) init(name string, framed bool) {
+	v.StackView.Init(v, false, name)
+	v.SetMinSize(zgeo.SizeD(20, 22))
+	v.SetSpacing(4)
+	v.label = zlabel.New("")
+	v.label.SetObjectName("title")
+	v.label.SetInteractive(false)
+	v.label.SetTextAlignment(zgeo.CenterLeft)
+	v.label.SetWrap(ztextinfo.WrapTailTruncate)
+	v.label.SetColor(zstyle.DefaultFGColor())
+	v.label.SetFont(zgeo.FontNice(zgeo.FontDefaultSize, zgeo.FontStyleNormal))
+	margin := zgeo.RectNull
+	if framed {
+		margin = zgeo.RectFromXY2(8, 0, -20, 0)
+		v.SetCorner(8)
+		v.SetStroke(1, zgeo.ColorNewGray(0, 0.5), true)
+		v.SetColor(zstyle.Gray(0.97, 0.3))
+		arrows := zimageview.XNew("arrows", "images/zcore/zmenu-arrows.png", zgeo.SizeBoth(12))
+		arrows.SetInteractive(false)
+		v.AddAdvanced(arrows, zgeo.CenterRight, zgeo.RectFromXY2(0, 0, -4, 0), zgeo.SizeNull, -1, true)
+	}
+	v.Add(v.label, zgeo.CenterLeft|zgeo.HorExpand, margin)
+	v.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool {
+		if !down && km.Key.IsReturnish() && km.Modifier == zkeyboard.ModifierNone {
+			if v.PressedHandler() != nil {
+				v.PressedHandler()()
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func (v *MenuView) SetText(text string) {
+	v.label.SetText(text)
+}
+
+func (v *MenuView) Text() string {
+	return v.label.Text()
+}
+
+func (v *MenuView) SetFont(font *zgeo.Font) {
+	v.StackView.SetFont(font)
+	v.label.SetFont(font)
+}
+
+func (v *MenuView) SetTextColor(col zgeo.Color) {
+	v.label.SetColor(col)
+}
+
+func (v *MenuView) SetMinWidth(min float64) {
+	s := v.MinSize()
+	s.W = min
+	v.SetMinSize(s)
+}
+
+// SetSubPart and GetSubPart make MenuView a zview.SubPartOwner, so search finds its Owner.
+func (v *MenuView) SetSubPart(sp any) {
+	if o, _ := sp.(*MenuedOwner); o != nil {
+		v.Owner = o
+	}
+}
+
+func (v *MenuView) GetSubPart() any {
+	return v.Owner
+}
+
+func (v *MenuView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	if !v.IsSearchable() {
+		return
+	}
+	si := parent.MakeChild(searchText, zuiparts.NormalField, v.Text(), v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip(), false)
+	if len(si.Fragments) == 0 {
+		si.Type = zuiparts.FillerField
+	}
+	if recursive {
+		zuiparts.AddSearchItemsIfAny(ctx, v.Owner, si, searchText, recursive)
+	}
+	parent.AddIfMatch(si)
+}
+
+func (v *MenuView) handleOwnerSelected(edited bool) {
+	if !edited {
+		return
+	}
+	if v.storeKey != "" {
+		zkeyvalue.DefaultStore.SetItem(v.storeKey, v.Owner.SelectedValue(), true)
+	}
+	if v.selectedHandler != nil {
+		v.selectedHandler(!v.CurrentSelectIsProgramatic)
+	}
+}
+
+func (v *MenuView) ReadyToShow(beforeWindow bool) {
+	if beforeWindow && v.storeKey != "" {
+		val, got := zkeyvalue.DefaultStore.GetItemAsAny(v.storeKey)
+		if got {
+			v.SelectWithValue(val)
+		}
+	}
+}
+
+func (v *MenuView) Empty() {
+	v.Owner.Empty()
+	v.Owner.UpdateTitleAndImage()
+}
+
+func (v *MenuView) AddSeparator() {
+	v.Owner.AddSeparator()
+}
+
+func (v *MenuView) AddItem(name string, value any) {
+	v.Owner.AddMOItem(MenuedOItem{Name: name, Value: value})
+}
+
+func (v *MenuView) RemoveItemByValue(value any) {
+	sval := fmt.Sprint(value)
+	for i, item := range v.Owner.fixedItems {
+		if !item.IsSeparator && fmt.Sprint(item.Value) == sval {
+			v.Owner.fixedItems = append(v.Owner.fixedItems[:i:i], v.Owner.fixedItems[i+1:]...)
+			break
+		}
+	}
+	v.Owner.UpdateTitleAndImage()
+}
+
+func (v *MenuView) ChangeNameForValue(name string, value any) {
+	if value != nil {
+		v.Owner.ChangeNameForValue(name, value)
+	}
+}
+
+// UpdateItems replaces the items. The current selection is kept if it is still there, and then value is selected, if not nil.
+func (v *MenuView) UpdateItems(items zdict.Items, value any, isAction bool) {
+	old := v.Owner.SelectedValue()
+	var mitems []MenuedOItem
+	for _, item := range items {
+		m := MenuedOItem{Name: item.Name, Value: item.Value}
+		if item.Name == MenuSeparatorID {
+			m = MenuedOItem{IsSeparator: true}
+		} else if old != nil {
+			m.Selected = fmt.Sprint(item.Value) == fmt.Sprint(old)
+		}
+		mitems = append(mitems, m)
+	}
+	v.Owner.UpdateMenuedItems(mitems)
+	v.SelectWithValue(value)
+}
+
+// SelectWithValue selects the item with value (compared as strings), and calls the selected handler as not edited.
+func (v *MenuView) SelectWithValue(value any) bool {
+	if value == nil {
+		return false
+	}
+	items := v.Owner.fixedItems
+	for i, item := range items {
+		if !item.IsSeparator && fmt.Sprint(item.Value) == fmt.Sprint(value) {
+			for j := range items {
+				items[j].Selected = (j == i)
+			}
+			v.Owner.UpdateTitleAndImage()
+			if v.selectedHandler != nil {
+				v.CurrentSelectIsProgramatic = true
+				v.selectedHandler(false)
+				v.CurrentSelectIsProgramatic = false
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (v *MenuView) SetSelectedHandler(handler func(edited bool)) {
+	v.selectedHandler = handler
+}
 
 func (v *MenuView) CurrentValue() any {
-	return v.currentValue
+	return v.Owner.SelectedValue()
 }
 
 func (v *MenuView) CurrentItem() *zdict.Item {
-	for i, item := range v.items {
-		if reflect.DeepEqual(item.Value, v.currentValue) {
-			return &v.items[i]
-		}
-	}
-	return nil
+	return v.Owner.SelectedItem()
 }
 
 func (v *MenuView) GetDump() string {
-	return fmt.Sprintf("%+v", v.items)
-}
-
-func (v *MenuView) getNumberOfItemsString() string {
-	return zwords.PluralWordWithCount("item", float64(v.items.Count()), "", "", 0)
+	return fmt.Sprintf("%+v", v.Owner.fixedItems)
 }
 
 func getRowString(format string, item zdict.Item) string {
@@ -70,9 +288,12 @@ func getRowString(format string, item zdict.Item) string {
 }
 
 func (v *MenuView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
+	if !v.WidthFromRows {
+		return v.StackView.CalculatedSize(total)
+	}
 	var maxStr string
-	for _, item := range v.items {
-		rowStr := getRowString(v.RowFormat, item)
+	for _, item := range v.Owner.fixedItems {
+		rowStr := getRowString(v.Owner.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
 		if len(rowStr) > len(maxStr) {
 			maxStr = rowStr
 		}
@@ -81,17 +302,12 @@ func (v *MenuView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
 	if v.maxWidth != 0 {
 		zfloat.Minimize(&w, v.maxWidth)
 	}
-	w += 38
-	if zdevice.OS() != zdevice.MacOSType {
-		w += 5
-	}
+	w += 32 // text margins (8 + 20) from menuOwningButtonSetup, plus a little
 	s = zgeo.SizeD(w, menuViewHeight)
-	// s.H += 2 // 8
 	max = s
-	if v.maxWidth == 0 || len(v.items) == 0 {
+	if v.maxWidth == 0 || len(v.Owner.fixedItems) == 0 {
 		max.W = 0
 	}
-	// zlog.Info("MV.CalculatedSize:", v.Hierarchy(), s, max, maxStr, len(v.items))
 	return s, max
 }
 
@@ -114,30 +330,9 @@ func (v *MenuView) SetStoreKey(key string, def any) {
 			return
 		}
 	}
-	if len(v.items) != 0 && v.currentValue == nil {
+	if len(v.Owner.fixedItems) != 0 && v.Owner.SelectedValue() == nil {
 		v.SelectWithValue(def)
 	}
-}
-
-func (v *MenuView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
-	if !v.IsSearchable() {
-		return
-	}
-	si := parent.MakeChild(searchText, zuiparts.NormalField, v.ObjectName(), "menu", "", reflect.TypeOf(v), "", !recursive)
-	if !recursive {
-		return
-	}
-	for _, ditem := range v.items {
-		if ditem.Name == MenuSeparatorID {
-			continue
-		}
-		str := ditem.Name
-		if ditem.Value != nil {
-			str += fmt.Sprintf(" : %v", ditem.Value)
-		}
-		si.AddChild(searchText, zuiparts.PressField, str, "row", "", reflect.TypeOf(ditem), "")
-	}
-	parent.AddIfMatch(si)
 }
 
 func MenuViewCurrentValue(storeKey string, def any) any {

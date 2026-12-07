@@ -1202,10 +1202,6 @@ func maybeAskBeforeAction(f *Field, action func()) {
 
 func (v *FieldView) makeMenuedOwner(static, isSlice, isEdit bool, rval reflect.Value, f *Field, items zdict.Items) zview.View {
 	isImage := (f.ImageFixedPath != "")
-	shape := zshape.TypeRoundRect
-	if isImage {
-		shape = zshape.TypeNone
-	}
 	menuOwner := zmenu.NewMenuedOwner()
 	menuOwner.IsStatic = static
 	menuOwner.IsMultiple = isSlice
@@ -1236,10 +1232,11 @@ func (v *FieldView) makeMenuedOwner(static, isSlice, isEdit bool, rval reflect.V
 	menuOwner.ShowZeroAsEmpty = f.HasFlag(FlagAllowEmptyAsZero)
 	mItems := zmenu.MOItemsFromZDictItemsAndValues(items, rval.Interface(), f.Flags&FlagIsActions != 0)
 
-	menu := zmenu.MenuOwningButtonCreate(menuOwner, mItems, shape)
+	var menu *zmenu.MenuView
 	if isImage {
-		menu.SetImage(nil, true, f.Size, f.ImageFixedPath, zgeo.SizeNull, nil)
+		menu = zmenu.NewImageViewWithOwner(menuOwner, mItems, f.ImageFixedPath, f.Size)
 	} else {
+		menu = zmenu.NewViewWithOwner(menuOwner, mItems)
 		if len(f.Colors) != 0 {
 			menu.SetColor(zgeo.ColorFromString(f.Colors[0]))
 		}
@@ -1301,7 +1298,7 @@ func (v *FieldView) makeSimpleMenu(rval reflect.Value, f *Field, items zdict.Ite
 		name = "key:" + f.ValueStoreKey
 	}
 	menu := zmenu.NewView(name, items, rval.Interface())
-	menu.RowFormat = f.Format
+	menu.Owner.RowFormat = f.Format
 	menu.SetMaxWidth(f.MaxWidth)
 	var view zview.View
 	view = menu
@@ -1747,9 +1744,9 @@ func setColorFromField(view zview.View, f *Field) {
 	if !is {
 		return
 	}
-	_, is = view.(*zshape.ShapeView)
+	_, is = view.(zview.SubPartOwner)
 	if is {
-		return // ShapeView is a TextOwner, this is all a bit of a hack
+		return // ShapeView and MenuView are TextOwners and SubPartOwners, this is all a bit of a hack
 	}
 	view.Native().SetColor(zstyle.DefaultFGColor())
 }

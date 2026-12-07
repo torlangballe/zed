@@ -23,7 +23,6 @@ import (
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zpresent"
-	"github.com/torlangballe/zed/zui/zshape"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztextinfo"
 	"github.com/torlangballe/zed/zui/zuiparts"
@@ -59,6 +58,7 @@ type MenuedOwner struct {
 	CreateItemsFunc           func() []MenuedOItem
 	ClosedFunc                func()
 	EditFunc                  func(item *MenuedOItem, action EditAction)
+	RowFormat                 string // if set, item names are shown with $N replaced by name and $V by value
 	PluralableWord            string // if set, used instead of GetTitle, and pluralized
 	TitleForNoneSelected      string
 	TitleIsValueIfOne         bool   // if set and IsMultiple, name of value used as title if only one set
@@ -338,7 +338,7 @@ func (o *MenuedOwner) UpdateTitleAndImage() {
 		if o.ImagePath != "" {
 			spath = path.Join(o.ImagePath, sval+".png")
 		}
-		nstr = item.Name
+		nstr = getRowString(o.RowFormat, *item)
 	}
 	o.SetTitleText(nstr)
 	if o.ImagePath != "" {
@@ -454,6 +454,13 @@ func (o *MenuedOwner) getItems() []MenuedOItem {
 		})
 	}
 	items = zslices.Copy(items)
+	if o.RowFormat != "" {
+		for i, item := range items {
+			if !item.IsSeparator {
+				items[i].Name = getRowString(o.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+			}
+		}
+	}
 	if o.EditFunc != nil {
 		if o.CreateItemsFunc == nil {
 			for i, item := range items {
@@ -985,31 +992,6 @@ func (o *MenuedOwner) saveToStore() {
 		zkeyvalue.DefaultStore.SetDict(dict, o.StoreKey, true)
 	}
 	o.needsSave = false
-}
-
-func MenuOwningButtonCreate(menu *MenuedOwner, items []MenuedOItem, shape zshape.Type) *zshape.ShapeView {
-	v := zshape.NewView(shape, zgeo.SizeD(60, 20))
-	name := menu.Name
-	if name == "" {
-		name = "menu"
-	}
-	v.SetObjectName(name)
-	v.ImageMargin = zgeo.RectFromXY2(0, 0, -4, 0)
-	v.ImageAlign = zgeo.CenterRight | zgeo.Proportional // both must be before SetImage
-	v.Ratio = 0.3
-	v.SetImage(nil, true, zgeo.SizeBoth(12), "images/zcore/zmenu-arrows.png", zgeo.SizeNull, nil)
-	v.SetTextAlignment(zgeo.CenterLeft)
-	v.SetSpacing(4)
-	v.SetMinSize(zgeo.SizeD(20, 22))
-	v.TextMargin = zgeo.RectFromXY2(8, 0, -20, 0)
-	v.SetColor(zstyle.Gray(0.97, 0.3))
-	v.StrokeColor = zgeo.ColorNewGray(0, 0.5)
-	v.StrokeWidth = 1
-	v.SetTextWrap(ztextinfo.WrapTailTruncate)
-	v.SetTextColor(zstyle.DefaultFGColor())
-	menu.UpdateMenuedItems(items)
-	menu.Build(v)
-	return v
 }
 
 func (o *MenuedOwner) Dump() {
