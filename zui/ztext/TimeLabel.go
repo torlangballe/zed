@@ -39,7 +39,7 @@ func TimeLabelNew(name string, flags ztime.TimeFieldFlags) *TimeLabel {
 				}
 			}
 			tf.SetValue(tl.value)
-			PopupViewFunc(tf, tl)
+			PopupViewFunc(tf, tl, nil)
 		})
 	}
 	tl.SetColor(col)

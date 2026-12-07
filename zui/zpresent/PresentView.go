@@ -586,12 +586,20 @@ func PopupView(view, over zview.View, att Attributes) {
 
 	att.ModalDismissOnEscapeKey = true
 	att.PlaceOverView = over
+	presented := att.PresentedFunc
 	att.PresentedFunc = func(win *zwindow.Window) {
-		root = win.ViewsStack[len(win.ViewsStack)-2] // we can only do this for sure if modal is true
-		root.Native().SetInteractive(false)
+		if win != nil {
+			root = win.ViewsStack[len(win.ViewsStack)-2] // we can only do this for sure if modal is true
+			root.Native().SetInteractive(false)
+		}
+		if presented != nil {
+			presented(win)
+		}
 	}
 	att.ClosedFunc = func(dismissed bool) {
-		root.Native().SetInteractive(true)
+		if root != nil {
+			root.Native().SetInteractive(true)
+		}
 	}
 	PresentView(view, att)
 }
@@ -619,11 +627,14 @@ func init() {
 		att.ModalCloseOnOutsidePress = true
 		PresentTitledView(view, title, att, nil, nil)
 	}
-	f := func(view, on zview.View) {
+	f := func(view, on zview.View, done func()) {
 		att := AttributesDefault()
 		att.Alignment = zgeo.TopRight | zgeo.HorOut
 		att.PlaceOverMargin = zgeo.SizeD(-8, -4)
 		att.FocusView = view
+		if done != nil {
+			att.PresentedFunc = func(win *zwindow.Window) { done() }
+		}
 		PopupView(view, on, att)
 	}
 	ztext.PopupViewFunc = f

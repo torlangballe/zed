@@ -33,6 +33,7 @@ type Label struct {
 	pressed           func()
 	longPressed       func()
 
+	SearchByText                 bool // if set, the label's text is its search item's title, so it can be found by search
 	Columns                      int
 	KeyboardShortcut             zkeyboard.ShortCut
 	pressWithModifierToClipboard zkeyboard.Modifier
@@ -237,6 +238,10 @@ func (v *Label) SearchForDocs(match string, cell zuiparts.PathPart) []zuiparts.S
 
 func (v *Label) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
 	if v.IsSearchable() {
-		parent.AddChild(searchText, zuiparts.NormalField, "", v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip())
+		var title string
+		if v.SearchByText {
+			title = v.Text()
+		}
+		parent.AddChild(searchText, zuiparts.NormalField, title, v.ObjectName(), "", reflect.TypeOf(v), v.ToolTip())
 	}
 }

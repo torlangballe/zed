@@ -53,6 +53,15 @@ func searchPartOwnerFor(view zview.View) SearchPartOwner {
 	return spo
 }
 
+// subPartView returns view's sub part if it has one.
+func subPartView(view zview.View) any {
+	owner, _ := view.(zview.SubPartOwner)
+	if owner == nil {
+		return nil
+	}
+	return owner.GetSubPart()
+}
+
 // NavigatorFor returns view as a Navigator, or its sub part (like a MenuedOwner) if that is one, or nil.
 func NavigatorFor(view zview.View) Navigator {
 	n, _ := view.(Navigator)
@@ -196,6 +205,11 @@ func findChildWithCrumbs(rootView zview.View, crumbPath string, stopAtNavigator 
 				continue
 			}
 			return view, crumbPath, childDir
+		}
+		if sub, _ := subPartView(view).(zview.View); sub != nil { // a view that isn't in the hierarchy, like an open dialog
+			if pathLeft := ExtractOwnCrumb(sub, crumbPath); pathLeft != crumbPath {
+				return findChildWithCrumbs(sub, pathLeft, stopAtNavigator)
+			}
 		}
 		if _, isContainer := view.(childrenGetter); !isContainer {
 			return view, crumbPath, zgeo.AlignmentNone // can't go further into a view without children, like a tab button

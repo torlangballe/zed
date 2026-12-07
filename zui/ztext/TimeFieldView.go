@@ -46,7 +46,7 @@ type TimeFieldView struct {
 }
 
 var (
-	PopupViewFunc func(view, on zview.View)
+	PopupViewFunc func(view, on zview.View, done func()) // done, if not nil, is called when view is presented
 	CloseViewFunc func(view zview.View, dismiss bool)
 )
 
@@ -261,7 +261,7 @@ func (v *TimeFieldView) popCalendar() {
 		}
 	}
 	cal.JSSet("className", "znofocus")
-	PopupViewFunc(cal, v)
+	PopupViewFunc(cal, v, nil)
 }
 
 func clearColorTexts(texts ...*TextView) {
