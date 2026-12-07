@@ -62,7 +62,7 @@ func subPartView(view zview.View) any {
 	return owner.GetSubPart()
 }
 
-// NavigatorFor returns view as a Navigator, or its sub part (like a MenuedOwner) if that is one, or nil.
+// NavigatorFor returns view as a Navigator, or its sub part (like a MenuList) if that is one, or nil.
 func NavigatorFor(view zview.View) Navigator {
 	n, _ := view.(Navigator)
 	if n != nil {

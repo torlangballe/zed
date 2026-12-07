@@ -20,7 +20,7 @@ import (
 
 type XImageView struct {
 	zcontainer.StackView
-	SubPart       any // points to a MenuedOwner if any
+	SubPart       any // points to a MenuList if any
 	minSize       zgeo.Size
 	alignment     zgeo.Alignment
 	currentPath   string

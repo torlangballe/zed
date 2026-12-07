@@ -57,7 +57,7 @@ type ShapeView struct {
 	TextLabel *zlabel.Label
 	loading   bool
 
-	SubPart any // points to a MenuedOwner if any
+	SubPart any // points to a MenuList if any
 }
 
 func NewView(shapeType Type, minSize zgeo.Size) *ShapeView {

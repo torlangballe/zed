@@ -255,7 +255,7 @@ func (v *TableView[S]) ReadyToShow(beforeWindow bool) {
 		var s S
 		zfields.ForEachField(s, zfields.FieldParameters{}, nil, func(each zfields.FieldInfo) bool {
 			if each.Field.HasFlag(zfields.FlagIsActions) {
-				v.FieldViewParameters.CreateActionMenuItemsFunc = func(sid string) []zmenu.MenuedOItem {
+				v.FieldViewParameters.CreateActionMenuItemsFunc = func(sid string) []zmenu.MenuListItem {
 					return v.CreateActionMenuItemsFunc([]string{sid}, zbool.Not("global"))
 				}
 				// zlog.Info("Table Action", each.Field.Name, v.FieldViewParameters.CreateActionMenuItemsFunc != nil)

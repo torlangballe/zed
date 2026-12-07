@@ -85,6 +85,11 @@ func newSearchView(root zview.View) *searchView {
 
 	v.SearchField = ztext.NewSearchField(ztext.Style{}, 15, false)
 	v.SearchField.TextView.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool {
+		if down && km.Key.IsReturnish() && km.Modifier == zkeyboard.ModifierNone { // searching only happens on return, not while typing
+			removeHoverOverlay()
+			v.handleSearch(v.SearchField.Text())
+			return true
+		}
 		if down && km.Key == zkeyboard.KeyDownArrow && km.Modifier == zkeyboard.ModifierNone && len(v.rows) != 0 {
 			v.list.Focus(true)
 			return true
@@ -92,11 +97,7 @@ func newSearchView(root zview.View) *searchView {
 		return false
 	})
 	v.SearchField.SetValueHandler("", func(edited bool) {
-		removeHoverOverlay()
-		text := v.SearchField.Text()
-		// if strings.TrimSpace(text) == "" {
-		// }
-		v.handleSearch(text)
+		removeHoverOverlay() // the text changed, so the overlay is for an old search
 	})
 	bar.Add(v.SearchField, zgeo.CenterLeft|zgeo.HorExpand)
 

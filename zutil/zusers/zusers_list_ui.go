@@ -58,15 +58,15 @@ func makeTableOwner(users []User) *userTable {
 		}
 		old(ids)
 	}
-	ut.grid.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
-		var items []zmenu.MenuedOItem
+	ut.grid.ActionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
+		var items []zmenu.MenuListItem
 		selected := ut.grid.Grid.SelectedIDsOrHoverIDOrAll()
 		ut.grid.AddDefaultMenuItems(&items, selected, false, false)
-		add := zmenu.MenuedFuncAction("Add User…", ut.addUser)
+		add := zmenu.MenuListFuncAction("Add User…", ut.addUser)
 		items = append(items, add)
 		ut.grid.AddForCountMenuItem(&items, selected)
 		ut.grid.AddDefaultMenuItems(&items, selected, false, true)
-		unauth := zmenu.MenuedFuncAction("Unauthorize sessions", func() {
+		unauth := zmenu.MenuListFuncAction("Unauthorize sessions", func() {
 			ut.unauthorizeUsers(ut.grid.Grid.SelectedIDs())
 		})
 		items = append(items, unauth)

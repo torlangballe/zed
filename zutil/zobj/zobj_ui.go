@@ -101,32 +101,32 @@ func NewTable[S any](v *zslicegrid.TableView[S], s *[]S, options zslicegrid.Opti
 }
 
 func addActionButton[S any](v *zslicegrid.TableView[S]) {
-	v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
-		var items []zmenu.MenuedOItem
+	v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
+		var items []zmenu.MenuListItem
 		ids := v.Grid.SelectedIDs()
 		noItems := v.NameOfXItemsFunc(ids, true)
 		if len(ids) > 0 {
 			if v.Options&zslicegrid.AllowDelete != 0 {
-				idel := zmenu.MenuedSCFuncAction("Delete "+noItems+"…", zkeyboard.KeyBackspace, 0, func() {
+				idel := zmenu.MenuListSCFuncAction("Delete "+noItems+"…", zkeyboard.KeyBackspace, 0, func() {
 					v.HandleDeleteKey(true, nil)
 				})
 				items = append(items, idel)
 			}
 			if v.Options&zslicegrid.AllowDuplicate != 0 {
-				idup := zmenu.MenuedSCFuncAction("Duplcate "+noItems, 'D', 0, func() {
+				idup := zmenu.MenuListSCFuncAction("Duplcate "+noItems, 'D', 0, func() {
 					doEdit[S](v, ids, true, true, true)
 				})
 				items = append(items, idup)
 			}
 			if v.Options&zslicegrid.AllowEdit != 0 {
-				iedit := zmenu.MenuedSCFuncAction("Edit "+noItems, ' ', 0, func() {
+				iedit := zmenu.MenuListSCFuncAction("Edit "+noItems, ' ', 0, func() {
 					doEdit[S](v, ids, false, false, false)
 				})
 				items = append(items, iedit)
 			}
 		}
 		if v.Options&zslicegrid.AllowNew != 0 {
-			inew := zmenu.MenuedSCFuncAction("New "+v.StructName, 'N', 0, func() {
+			inew := zmenu.MenuListSCFuncAction("New "+v.StructName, 'N', 0, func() {
 				var s S
 				zfields.CallStructInitializer(&s)
 				isEditOnNewStruct := true

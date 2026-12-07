@@ -94,11 +94,11 @@ func NewFrameEditorView(frames []Frame, options Options, size zgeo.Size) *FrameE
 	v.frameTable = zslicegrid.TableViewNew[Frame](&v.frames, "etheros.frame-editor", zslicegrid.AddHeader|zslicegrid.AllowEdit|zslicegrid.AllowDelete|zslicegrid.AllowDuplicate|zslicegrid.AddBarInHeader)
 	v.Add(v.frameTable, zgeo.TopLeft|zgeo.Expand)
 	v.frameTable.StructName = "Frame"
-	v.frameTable.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
+	v.frameTable.ActionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
 		selected := v.frameTable.Grid.SelectedIDsOrHoverIDOrAll()
 		def := v.frameTable.CreateDefaultMenuItems(selected, false)
 		return append(def,
-			zmenu.MenuedSCFuncAction("Add Frame", 'N', 0, v.addFrame),
+			zmenu.MenuListSCFuncAction("Add Frame", 'N', 0, v.addFrame),
 		)
 	}
 	v.frameTable.StoreChangedItemsFunc = func(frames []Frame) {

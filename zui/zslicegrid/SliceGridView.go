@@ -68,16 +68,16 @@ type SliceGridView[S any] struct {
 	ForceUpdateSlice                bool // Set this to make UpdateSlice update, even if slice hash is the same, useful if other factors cause it to display differently
 	NameOfXItemsFunc                func(ids []string, singleSpecial bool) string
 	DeleteAskSubTextFunc            func(ids []string) string
-	UpdateViewFunc                  func(arrange, restoreSelectionScroll bool)             // Filter, sorts, arranges (updates and lays out) and updates widgets. Override to do more. arrange=false if it or parent's ArrangeChildren is going to be called anyway.
-	SortFunc                        func(s []S)                                            // SortFunc is called to sort the slice after any updates.
-	FilterFunc                      func(s S) bool                                         // FilterFunc is called to decide what cells are shown. Might typically use v.SearchField's text.
-	StoreChangedItemsFunc           func(items []S)                                        // StoreChangedItemsFunc is called with ids of all cells that have been edited. It must set the items in slicePtr, can use SetItemsInSlice. It ends by calling UpdateViewFunc(). Might call go-routine to push to backend.
-	StoreChangedItemFunc            func(item S, last bool) error                          // StoreChangedItemFunc is called by the default StoreChangedItemsFunc with index of item in slicePtr, each in a goroutine which can clear showError to not show more than one error. The items are set in the slicePtr afterwards. last is true if it's the last one in items.
-	DeleteItemsFunc                 func(ids []string)                                     // DeleteItemsFunc is called with ids of all selected cells to be deleted. It must remove them from slicePtr.
-	ValidateClipboardPasteItemsFunc func(items *[]S, proceed func())                       // Called on incoming items paste items to zero ID's or something, and validate. Call proceed if any left or user accepts or something
-	HandleShortCutInRowFunc         func(rowID string, sc zkeyboard.KeyMod) bool           // Called if key pressed when row selected, and row-cell  or action menu doesn't handle it
-	CallDeleteItemFunc              func(id string, showErr *bool, last bool) error        // CallDeleteItemFunc is called from default DeleteItemsFunc, with id of each item. They are not removed from slice.
-	CreateActionMenuItemsFunc       func(sids []string, isGlobal bool) []zmenu.MenuedOItem // Used to set ActionMenu and FieldViewParameters.CreateActionMenuItemsFunc
+	UpdateViewFunc                  func(arrange, restoreSelectionScroll bool)              // Filter, sorts, arranges (updates and lays out) and updates widgets. Override to do more. arrange=false if it or parent's ArrangeChildren is going to be called anyway.
+	SortFunc                        func(s []S)                                             // SortFunc is called to sort the slice after any updates.
+	FilterFunc                      func(s S) bool                                          // FilterFunc is called to decide what cells are shown. Might typically use v.SearchField's text.
+	StoreChangedItemsFunc           func(items []S)                                         // StoreChangedItemsFunc is called with ids of all cells that have been edited. It must set the items in slicePtr, can use SetItemsInSlice. It ends by calling UpdateViewFunc(). Might call go-routine to push to backend.
+	StoreChangedItemFunc            func(item S, last bool) error                           // StoreChangedItemFunc is called by the default StoreChangedItemsFunc with index of item in slicePtr, each in a goroutine which can clear showError to not show more than one error. The items are set in the slicePtr afterwards. last is true if it's the last one in items.
+	DeleteItemsFunc                 func(ids []string)                                      // DeleteItemsFunc is called with ids of all selected cells to be deleted. It must remove them from slicePtr.
+	ValidateClipboardPasteItemsFunc func(items *[]S, proceed func())                        // Called on incoming items paste items to zero ID's or something, and validate. Call proceed if any left or user accepts or something
+	HandleShortCutInRowFunc         func(rowID string, sc zkeyboard.KeyMod) bool            // Called if key pressed when row selected, and row-cell  or action menu doesn't handle it
+	CallDeleteItemFunc              func(id string, showErr *bool, last bool) error         // CallDeleteItemFunc is called from default DeleteItemsFunc, with id of each item. They are not removed from slice.
+	CreateActionMenuItemsFunc       func(sids []string, isGlobal bool) []zmenu.MenuListItem // Used to set ActionMenu and FieldViewParameters.CreateActionMenuItemsFunc
 	HandleRowDragOrderFunc          func()
 	HandleRowsChangeFunc            func() // Called if rows deleted, added, updated
 	CurrentLowerCaseSearchText      string
@@ -89,7 +89,7 @@ type SliceGridView[S any] struct {
 	filteredSlice []S
 	laidOut       bool
 	SearchField   *ztext.SearchField
-	ActionMenu    *zmenu.MenuedOwner
+	ActionMenu    *zmenu.MenuList
 	Layout        *zimageview.ValuesView
 	countLabel    *zlabel.Label
 }
@@ -220,7 +220,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 			name = "gear-white"
 		}
 		actions := zimageview.XNew("action-menu", "images/zcore/"+name+".png", zgeo.SizeD(18, 18))
-		v.ActionMenu = zmenu.NewMenuedOwner()
+		v.ActionMenu = zmenu.NewMenuList()
 		v.ActionMenu.Build(actions)
 		v.ActionMenu.Name = "actions"
 		v.Bar.Add(actions, zgeo.CenterRight, zgeo.SizeNull)
@@ -658,7 +658,7 @@ func (v *SliceGridView[S]) ReadyToShow(beforeWindow bool) {
 	}
 	if v.CreateActionMenuItemsFunc != nil {
 		if v.ActionMenu != nil {
-			v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
+			v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
 				selected := v.Grid.SelectedIDs()
 				return v.CreateActionMenuItemsFunc(selected, true)
 			}
@@ -929,14 +929,14 @@ func addHierarchy(stack *zcontainer.StackView) {
 }
 */
 
-func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuedOItem, ids []string, forSingleCell, inSelectedPart bool) {
+func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuListItem, ids []string, forSingleCell, inSelectedPart bool) {
 	if !inSelectedPart && !forSingleCell && v.Options&AllowNew != 0 {
-		add := zmenu.MenuedSCFuncAction("Add New "+v.StructName+"…", 'N', 0, v.addNewItem)
+		add := zmenu.MenuListSCFuncAction("Add New "+v.StructName+"…", 'N', 0, v.addNewItem)
 		*addTo = append(*addTo, add)
 	}
 	if v.Grid.CellCountFunc() > 0 || zuiparts.IsGettingSearchItems() {
 		if v.Grid.MultiSelectable && !forSingleCell && !inSelectedPart {
-			all := zmenu.MenuedSCFuncAction("Select All", 'A', 0, func() {
+			all := zmenu.MenuListSCFuncAction("Select All", 'A', 0, func() {
 				v.Grid.SelectAll(true)
 			})
 			*addTo = append(*addTo, all)
@@ -944,26 +944,26 @@ func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuedOItem, ids [
 		if (len(ids) > 0 && inSelectedPart) || zuiparts.IsGettingSearchItems() {
 			nitems := v.NameOfXItemsFunc(ids, true)
 			if v.Options&AllowDuplicate != 0 || zuiparts.IsGettingSearchItems() {
-				del := zmenu.MenuedSCFuncAction("Duplicate…", 'D', 0, func() {
+				del := zmenu.MenuListSCFuncAction("Duplicate…", 'D', 0, func() {
 					v.duplicateItems(nitems, ids)
 				})
 				*addTo = append(*addTo, del)
 			}
 			if v.Options&AllowDelete != 0 || zuiparts.IsGettingSearchItems() {
-				del := zmenu.MenuedSCFuncAction("Delete…", zkeyboard.KeyBackspace, 0, func() {
+				del := zmenu.MenuListSCFuncAction("Delete…", zkeyboard.KeyBackspace, 0, func() {
 					v.HandleDeleteKey(true, ids)
 				})
 				*addTo = append(*addTo, del)
 			}
 			if v.Options&AllowEdit != 0 || zuiparts.IsGettingSearchItems() {
-				edit := zmenu.MenuedSCFuncAction("Edit", ' ', 0, func() {
+				edit := zmenu.MenuListSCFuncAction("Edit", ' ', 0, func() {
 					// zlog.Info("SGV.Edit")
 					v.EditItemIDs(ids, false, nil)
 				})
 				*addTo = append(*addTo, edit)
 			}
 			if v.Options&AllowView != 0 || zuiparts.IsGettingSearchItems() {
-				edit := zmenu.MenuedSCFuncAction("View", ' ', 0, func() {
+				edit := zmenu.MenuListSCFuncAction("View", ' ', 0, func() {
 					v.ViewItemIDs(ids, false, nil)
 				})
 				*addTo = append(*addTo, edit)
@@ -972,7 +972,7 @@ func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuedOItem, ids [
 		if v.Options&AllowCopyPaste != 0 || zuiparts.IsGettingSearchItems() {
 			if (len(ids) > 0 && inSelectedPart) || zuiparts.IsGettingSearchItems() {
 				// nitems := v.NameOfXItemsFunc(ids, true)
-				copy := zmenu.MenuedFuncAction("Copy to Clipboard", func() {
+				copy := zmenu.MenuListFuncAction("Copy to Clipboard", func() {
 					v.copyItemsToClipboard(ids)
 				})
 				copy.Shortcut = zkeyboard.CopyKeyMod
@@ -983,7 +983,7 @@ func (v *SliceGridView[S]) AddDefaultMenuItems(addTo *[]zmenu.MenuedOItem, ids [
 				if v.StructName != "" {
 					name = zwords.PluralizeEnglishWord(v.StructName)
 				}
-				paste := zmenu.MenuedFuncAction("Paste from Clipboard to add "+name+"…", func() {
+				paste := zmenu.MenuListFuncAction("Paste from Clipboard to add "+name+"…", func() {
 					v.pasteItemsFromClipboard()
 				})
 				paste.Shortcut = zkeyboard.PasteKeyMod
@@ -1123,13 +1123,13 @@ func (v *SliceGridView[S]) AddSearchItemsWithoutFinalAdd(ctx context.Context, pa
 	return si
 }
 
-func (v *SliceGridView[S]) AddForCountMenuItem(items *[]zmenu.MenuedOItem, selected []string) {
+func (v *SliceGridView[S]) AddForCountMenuItem(items *[]zmenu.MenuListItem, selected []string) {
 	if len(selected) == 0 {
 		return
 	}
 	nitems := v.NameOfXItemsFunc(selected, true)
-	row := zmenu.MenuedItem("For selected " + nitems + ":")
+	row := zmenu.MenuListItemNamed("For selected " + nitems + ":")
 	row.IsDisabled = true
-	sep := zmenu.MenuedOItemSeparator
+	sep := zmenu.MenuListItemSeparator
 	*items = append(*items, sep, row)
 }

@@ -80,32 +80,32 @@ func (v *SQLTableView[S]) Init(view zview.View, owner *SQLOwner[S], options Opti
 }
 
 func (v *SQLTableView[S]) addActionButton() {
-	v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
-		var items []zmenu.MenuedOItem
+	v.ActionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
+		var items []zmenu.MenuListItem
 		ids := v.Grid.SelectedIDs()
 		noItems := v.NameOfXItemsFunc(ids, true)
 		if len(ids) > 0 {
 			if v.Options&AllowDelete != 0 {
-				idel := zmenu.MenuedSCFuncAction("Delete "+noItems+"…", zkeyboard.KeyBackspace, 0, func() {
+				idel := zmenu.MenuListSCFuncAction("Delete "+noItems+"…", zkeyboard.KeyBackspace, 0, func() {
 					v.HandleDeleteKey(true, ids)
 				})
 				items = append(items, idel)
 			}
 			if v.Options&AllowDuplicate != 0 {
-				idup := zmenu.MenuedSCFuncAction("Duplcate "+noItems, 'D', 0, func() {
+				idup := zmenu.MenuListSCFuncAction("Duplcate "+noItems, 'D', 0, func() {
 					v.doEdit(ids, true, true, true)
 				})
 				items = append(items, idup)
 			}
 			if v.Options&AllowEdit != 0 {
-				iedit := zmenu.MenuedSCFuncAction("Edit "+noItems, ' ', 0, func() {
+				iedit := zmenu.MenuListSCFuncAction("Edit "+noItems, ' ', 0, func() {
 					v.doEdit(ids, false, false, false)
 				})
 				items = append(items, iedit)
 			}
 		}
 		if v.Options&AllowNew != 0 {
-			inew := zmenu.MenuedSCFuncAction("New "+v.StructName, 'N', 0, func() {
+			inew := zmenu.MenuListSCFuncAction("New "+v.StructName, 'N', 0, func() {
 				var s S
 				zfields.CallStructInitializer(&s)
 				v.editRows([]S{s}, true)

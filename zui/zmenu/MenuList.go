@@ -49,7 +49,7 @@ const (
 	EditDelete
 )
 
-type MenuedOwner struct {
+type MenuList struct {
 	View                      zview.View
 	Name                      string   // Name is just used for setting View Object Name for debugging
 	PopPos                    zgeo.Pos // either View or PopPos
@@ -57,9 +57,9 @@ type MenuedOwner struct {
 	StaticSelectedHandlerFunc func(id string)
 	GetTitleFunc              func(itemCount int) string
 	ActionHandlerFunc         func(id string)
-	CreateItemsFunc           func() []MenuedOItem
+	CreateItemsFunc           func() []MenuListItem
 	ClosedFunc                func()
-	EditFunc                  func(item *MenuedOItem, action EditAction)
+	EditFunc                  func(item *MenuListItem, action EditAction)
 	RowFormat                 string // if set, item names are shown with $N replaced by name and $V by value
 	PluralableWord            string // if set, used instead of GetTitle, and pluralized
 	TitleForNoneSelected      string
@@ -78,8 +78,8 @@ type MenuedOwner struct {
 	HoverColor                zgeo.Color
 	MinWidth                  float64
 	DefaultSelected           any
-	popupItems                []MenuedOItem
-	fixedItems                []MenuedOItem
+	popupItems                []MenuListItem
+	fixedItems                []MenuListItem
 	hasShortcut               bool
 	currentPopupStack         *zcontainer.StackView
 	currentList               *zgridlist.GridListView // the popup's list while it is open
@@ -87,7 +87,7 @@ type MenuedOwner struct {
 	isRemoved                 bool
 }
 
-type MenuedOItem struct {
+type MenuListItem struct {
 	Name        string
 	Value       any
 	Selected    bool
@@ -102,47 +102,47 @@ type MenuedOItem struct {
 }
 
 var (
-	MenuedOItemSeparator        = MenuedOItem{IsSeparator: true}
-	MenuedOwnerDefaultBGColor   = zstyle.ColCur(zgeo.ColorNew(0.92, 0.91, 0.90, 1), zgeo.ColorNew(0.22, 0.22, 0.2, 1))
-	MenuedOwnerDefaultTextColor = zstyle.GrayCur(0.1, 0.9)
-	//	MenuedOwnerDefaultHightlightColor = zstyleColF(zgeo.ColorNewGray(0, 0.7), zgeo.ColorNewGray(1, 0.7))
-	MenuedOwnerDefaultHightlightColor = zstyle.ColCur(zgeo.ColorNew(0.035, 0.29, 0.85, 1), zgeo.ColorNew(0.8, 0.8, 1, 1))
-	menuOwnersMap                     = map[zview.View]*MenuedOwner{}
+	MenuListItemSeparator    = MenuListItem{IsSeparator: true}
+	MenuListDefaultBGColor   = zstyle.ColCur(zgeo.ColorNew(0.92, 0.91, 0.90, 1), zgeo.ColorNew(0.22, 0.22, 0.2, 1))
+	MenuListDefaultTextColor = zstyle.GrayCur(0.1, 0.9)
+	//	MenuListDefaultHightlightColor = zstyleColF(zgeo.ColorNewGray(0, 0.7), zgeo.ColorNewGray(1, 0.7))
+	MenuListDefaultHightlightColor = zstyle.ColCur(zgeo.ColorNew(0.035, 0.29, 0.85, 1), zgeo.ColorNew(0.8, 0.8, 1, 1))
+	menuListsMap                   = map[zview.View]*MenuList{}
 )
 
-func NewMenuedOwner() *MenuedOwner {
-	o := &MenuedOwner{}
-	o.Init()
-	return o
+func NewMenuList() *MenuList {
+	ml := &MenuList{}
+	ml.Init()
+	return ml
 }
 
-func (o *MenuedOwner) Init() {
-	o.Font = zgeo.FontNice(zgeo.FontDefaultSize, zgeo.FontStyleNormal)
-	o.HoverColor = MenuedOwnerDefaultHightlightColor()
-	o.BGColor = MenuedOwnerDefaultBGColor()
-	o.TextColor = MenuedOwnerDefaultTextColor()
+func (ml *MenuList) Init() {
+	ml.Font = zgeo.FontNice(zgeo.FontDefaultSize, zgeo.FontStyleNormal)
+	ml.HoverColor = MenuListDefaultHightlightColor()
+	ml.BGColor = MenuListDefaultBGColor()
+	ml.TextColor = MenuListDefaultTextColor()
 }
 
-func MenuedAction(name string, val any) MenuedOItem {
-	var item MenuedOItem
+func MenuListAction(name string, val any) MenuListItem {
+	var item MenuListItem
 	item.Name = name
 	item.Value = val
 	item.IsAction = true
 	return item
 }
 
-func MenuedItem(name string) MenuedOItem {
-	var item MenuedOItem
+func MenuListItemNamed(name string) MenuListItem {
+	var item MenuListItem
 	item.Name = name
 	return item
 }
 
-func MenuedFuncAction(name string, f func()) MenuedOItem {
-	return MenuedSCFuncAction(name, zkeyboard.KeyNone, zkeyboard.ModifierNone, f)
+func MenuListFuncAction(name string, f func()) MenuListItem {
+	return MenuListSCFuncAction(name, zkeyboard.KeyNone, zkeyboard.ModifierNone, f)
 }
 
-func MenuedSCFuncAction(name string, scKey zkeyboard.Key, mod zkeyboard.Modifier, f func()) MenuedOItem {
-	var item MenuedOItem
+func MenuListSCFuncAction(name string, scKey zkeyboard.Key, mod zkeyboard.Modifier, f func()) MenuListItem {
+	var item MenuListItem
 	item.Name = name
 	item.Value = rand.Int31()
 	item.IsAction = true
@@ -151,52 +151,52 @@ func MenuedSCFuncAction(name string, scKey zkeyboard.Key, mod zkeyboard.Modifier
 	return item
 }
 
-func (m *MenuedOItem) SetShortcut(key zkeyboard.Key, mods zkeyboard.Modifier) {
+func (m *MenuListItem) SetShortcut(key zkeyboard.Key, mods zkeyboard.Modifier) {
 	s := zkeyboard.KMod(key, mods)
 	m.Shortcut = s
 }
 
-func (o *MenuedOwner) PopInPos(pos zgeo.Pos, items []MenuedOItem) {
-	o.UpdateMenuedItems(items)
-	o.Build(nil)
-	o.PopPos = pos
-	o.popup()
+func (ml *MenuList) PopInPos(pos zgeo.Pos, items []MenuListItem) {
+	ml.UpdateMenuListItems(items)
+	ml.Build(nil)
+	ml.PopPos = pos
+	ml.popup()
 }
 
-func (o *MenuedOwner) IsKeyStored() bool {
-	if o.StoreKey == "" {
+func (ml *MenuList) IsKeyStored() bool {
+	if ml.StoreKey == "" {
 		return false
 	}
-	_, got := zkeyvalue.DefaultStore.GetDict(o.StoreKey)
+	_, got := zkeyvalue.DefaultStore.GetDict(ml.StoreKey)
 	return got
 }
 
-func (o *MenuedOwner) Build(view zview.View) {
-	if view != nil && o.View == nil {
+func (ml *MenuList) Build(view zview.View) {
+	if view != nil && ml.View == nil {
 		view.Native().AddOnRemoveFunc(func() {
-			o.isRemoved = true
+			ml.isRemoved = true
 		})
 	}
 	spo, _ := view.(zview.SubPartOwner)
 	if spo != nil {
-		spo.SetSubPart(o)
+		spo.SetSubPart(ml)
 	}
 	view.Native().SetSearchable(true)
-	o.View = view
+	ml.View = view
 	if view != nil {
 		f := func() { // SetPressedDownHandler doesn't fire for some reaspm. so using SetPressedHandler.
-			o.MinWidth = view.Rect().Size.W
-			o.popup()
+			ml.MinWidth = view.Rect().Size.W
+			ml.popup()
 		}
 		view.Native().SetPressedHandler("", zkeyboard.ModifierNone, f)
 		view.Native().SetPressedHandler("", zkeyboard.ModifierAlt, f)
 	}
-	if o.CreateItemsFunc != nil {
-		o.fixedItems = o.CreateItemsFunc()
+	if ml.CreateItemsFunc != nil {
+		ml.fixedItems = ml.CreateItemsFunc()
 	}
-	items := o.fixedItems
-	if !o.needsSave && o.StoreKey != "" {
-		dict, got := zkeyvalue.DefaultStore.GetDict(o.StoreKey)
+	items := ml.fixedItems
+	if !ml.needsSave && ml.StoreKey != "" {
+		dict, got := zkeyvalue.DefaultStore.GetDict(ml.StoreKey)
 		if got {
 			for i, item := range items {
 				str := fmt.Sprint(item.Value)
@@ -204,15 +204,15 @@ func (o *MenuedOwner) Build(view zview.View) {
 			}
 		}
 	}
-	if o.DefaultSelected != nil {
+	if ml.DefaultSelected != nil {
 		var selected bool
-		var def *MenuedOItem
+		var def *MenuListItem
 		for i, item := range items {
 			if item.Selected {
 				selected = true
 				break
 			}
-			if reflect.DeepEqual(item.Value, o.DefaultSelected) {
+			if reflect.DeepEqual(item.Value, ml.DefaultSelected) {
 				def = &items[i]
 			}
 		}
@@ -221,24 +221,24 @@ func (o *MenuedOwner) Build(view zview.View) {
 			def.Selected = true
 		}
 	}
-	o.UpdateMenuedItems(items)
+	ml.UpdateMenuListItems(items)
 	if view != nil {
 		view.Native().AddOnRemoveFunc(func() {
-			delete(menuOwnersMap, view)
+			delete(menuListsMap, view)
 		})
-		menuOwnersMap[view] = o
+		menuListsMap[view] = ml
 	}
-	if o.SelectedHandlerFunc != nil {
-		o.SelectedHandlerFunc(false)
+	if ml.SelectedHandlerFunc != nil {
+		ml.SelectedHandlerFunc(false)
 	}
 }
 
-func OwnerForView(view zview.View) *MenuedOwner {
-	return menuOwnersMap[view]
+func MenuListForView(view zview.View) *MenuList {
+	return menuListsMap[view]
 }
 
-func (o *MenuedOwner) SelectedItem() *zdict.Item {
-	sitems := o.SelectedItems()
+func (ml *MenuList) SelectedItem() *zdict.Item {
+	sitems := ml.SelectedItems()
 	if len(sitems) == 0 {
 		return nil
 	}
@@ -246,25 +246,25 @@ func (o *MenuedOwner) SelectedItem() *zdict.Item {
 	return &si
 }
 
-func (o *MenuedOwner) SelectedValue() any {
-	item := o.SelectedItem()
+func (ml *MenuList) SelectedValue() any {
+	item := ml.SelectedItem()
 	if item == nil {
 		return nil
 	}
 	return item.Value
 }
 
-func (o *MenuedOwner) SelectedValues() []any {
+func (ml *MenuList) SelectedValues() []any {
 	var sel []any
-	for _, item := range o.SelectedItems() {
+	for _, item := range ml.SelectedItems() {
 		sel = append(sel, item.Value)
 	}
 	return sel
 }
 
-func (o *MenuedOwner) SelectedItems() zdict.Items {
+func (ml *MenuList) SelectedItems() zdict.Items {
 	var sitems zdict.Items
-	for _, item := range o.fixedItems {
+	for _, item := range ml.fixedItems {
 		if item.Selected {
 			sitems = append(sitems, zdict.Item{Name: item.Name, Value: item.Value})
 		}
@@ -272,34 +272,34 @@ func (o *MenuedOwner) SelectedItems() zdict.Items {
 	return sitems
 }
 
-func (o *MenuedOwner) Empty() {
-	o.fixedItems = o.fixedItems[:0]
+func (ml *MenuList) Empty() {
+	ml.fixedItems = ml.fixedItems[:0]
 }
 
-func (o *MenuedOwner) SetTitleText(text string) {
-	if o.View != nil && o.SetTitle || o.TitleIsValueIfOne || o.TitleIsAll != "" || o.PluralableWord != "" || o.GetTitleFunc != nil {
-		ts, got := o.View.(ztextinfo.TextSetter)
+func (ml *MenuList) SetTitleText(text string) {
+	if ml.View != nil && ml.SetTitle || ml.TitleIsValueIfOne || ml.TitleIsAll != "" || ml.PluralableWord != "" || ml.GetTitleFunc != nil {
+		ts, got := ml.View.(ztextinfo.TextSetter)
 		if got {
 			ts.SetText(text)
 		}
 	}
 }
 
-func (o *MenuedOwner) UpdateTitleAndImage() {
+func (ml *MenuList) UpdateTitleAndImage() {
 	var nstr string
-	if o.IsMultiple && !o.IsStatic {
-		if o.TitleIsAll != "" {
+	if ml.IsMultiple && !ml.IsStatic {
+		if ml.TitleIsAll != "" {
 			var s []string
-			for _, i := range o.fixedItems {
+			for _, i := range ml.fixedItems {
 				if !i.IsAction && !i.IsSeparator && i.Selected {
 					s = append(s, i.Name)
 				}
 			}
-			o.SetTitleText(strings.Join(s, o.TitleIsAll))
+			ml.SetTitleText(strings.Join(s, ml.TitleIsAll))
 			return
 		}
 		var count, total int
-		for _, i := range o.fixedItems {
+		for _, i := range ml.fixedItems {
 			if !i.IsAction && !i.IsSeparator {
 				if i.Selected {
 					count++
@@ -307,51 +307,51 @@ func (o *MenuedOwner) UpdateTitleAndImage() {
 				total++
 			}
 		}
-		if count == 0 && o.TitleForNoneSelected != "" {
-			o.SetTitleText(o.TitleForNoneSelected)
+		if count == 0 && ml.TitleForNoneSelected != "" {
+			ml.SetTitleText(ml.TitleForNoneSelected)
 			return
 		}
-		if !(o.TitleIsValueIfOne && count == 1) {
-			if o.PluralableWord != "" {
+		if !(ml.TitleIsValueIfOne && count == 1) {
+			if ml.PluralableWord != "" {
 				// if count > 0 {
-				nstr = zwords.Pluralize(o.PluralableWord, count)
+				nstr = zwords.Pluralize(ml.PluralableWord, count)
 				// }
-			} else if o.GetTitleFunc != nil {
-				nstr = o.GetTitleFunc(count)
+			} else if ml.GetTitleFunc != nil {
+				nstr = ml.GetTitleFunc(count)
 			} else {
-				if count != 0 || !o.ShowZeroAsEmpty {
+				if count != 0 || !ml.ShowZeroAsEmpty {
 					nstr = strconv.Itoa(count)
 				}
 			}
-			o.SetTitleText(nstr)
+			ml.SetTitleText(nstr)
 			return
 		}
 	}
-	if o.GetTitleFunc != nil {
-		nstr = o.GetTitleFunc(len(o.fixedItems))
-		o.SetTitleText(nstr)
+	if ml.GetTitleFunc != nil {
+		nstr = ml.GetTitleFunc(len(ml.fixedItems))
+		ml.SetTitleText(nstr)
 		return
 	}
 	var spath, sval string
-	item := o.SelectedItem()
+	item := ml.SelectedItem()
 
 	if item != nil && item.Value != nil {
 		sval = fmt.Sprint(item.Value)
-		if o.ImagePath != "" {
-			spath = path.Join(o.ImagePath, sval+".png")
+		if ml.ImagePath != "" {
+			spath = path.Join(ml.ImagePath, sval+".png")
 		}
-		nstr = getRowString(o.RowFormat, *item)
+		nstr = getRowString(ml.RowFormat, *item)
 	}
-	o.SetTitleText(nstr)
-	if o.ImagePath != "" {
-		io := o.View.(zimage.Owner)
+	ml.SetTitleText(nstr)
+	if ml.ImagePath != "" {
+		io := ml.View.(zimage.Owner)
 		io.SetImage(nil, spath, nil)
 	}
 }
 
-// MOItemsFromZDictItemsAndValues creates MenuedOItem slice from zdict Items and a slice or single value of anything
-func MOItemsFromZDictItemsAndValues(enum zdict.Items, values any, isActions bool) []MenuedOItem {
-	var mItems []MenuedOItem
+// MenuListItemsFromZDictItemsAndValues creates MenuListItem slice from zdict Items and a slice or single value of anything
+func MenuListItemsFromZDictItemsAndValues(enum zdict.Items, values any, isActions bool) []MenuListItem {
+	var mItems []MenuListItem
 	var vals []any
 	rval := reflect.ValueOf(values)
 	if rval.Kind() != reflect.Slice {
@@ -362,7 +362,11 @@ func MOItemsFromZDictItemsAndValues(enum zdict.Items, values any, isActions bool
 		}
 	}
 	for _, item := range enum {
-		var m MenuedOItem
+		var m MenuListItem
+		if item.Name == MenuSeparatorID {
+			mItems = append(mItems, MenuListItem{IsSeparator: true})
+			continue
+		}
 		sitem := fmt.Sprint(item.Value)
 		for _, v := range vals {
 			if reflect.DeepEqual(item.Value, v) || sitem == fmt.Sprint(v) {
@@ -378,77 +382,77 @@ func MOItemsFromZDictItemsAndValues(enum zdict.Items, values any, isActions bool
 	return mItems
 }
 
-func (o *MenuedOwner) UpdateItems(items zdict.Items, values any, isAction bool) {
-	mitems := MOItemsFromZDictItemsAndValues(items, values, isAction)
-	o.UpdateMenuedItems(mitems)
+func (ml *MenuList) UpdateItems(items zdict.Items, values any, isAction bool) {
+	mitems := MenuListItemsFromZDictItemsAndValues(items, values, isAction)
+	ml.UpdateMenuListItems(mitems)
 }
 
-func (o *MenuedOwner) AddMOItem(item MenuedOItem) {
-	o.fixedItems = append(o.fixedItems, item)
+func (ml *MenuList) AddMenuListItem(item MenuListItem) {
+	ml.fixedItems = append(ml.fixedItems, item)
 }
 
-func (o *MenuedOwner) AddSeparator() {
-	var i MenuedOItem
+func (ml *MenuList) AddSeparator() {
+	var i MenuListItem
 	i.IsSeparator = true
-	o.AddMOItem(i)
+	ml.AddMenuListItem(i)
 }
 
-func (o *MenuedOwner) UpdateMenuedItems(items []MenuedOItem) {
-	o.fixedItems = items
-	o.UpdateTitleAndImage()
+func (ml *MenuList) UpdateMenuListItems(items []MenuListItem) {
+	ml.fixedItems = items
+	ml.UpdateTitleAndImage()
 }
 
-func (o *MenuedOwner) ChangeSelected(val any, selected, edited bool) {
-	for i, item := range o.getItems() {
+func (ml *MenuList) ChangeSelected(val any, selected, edited bool) {
+	for i, item := range ml.getItems() {
 		if reflect.DeepEqual(item.Value, val) {
-			o.fixedItems[i].Selected = selected
-			o.UpdateTitleAndImage()
-			if o.SelectedHandlerFunc != nil {
-				o.SelectedHandlerFunc(edited)
+			ml.fixedItems[i].Selected = selected
+			ml.UpdateTitleAndImage()
+			if ml.SelectedHandlerFunc != nil {
+				ml.SelectedHandlerFunc(edited)
 			}
 			return
 		}
 	}
 }
 
-func (o *MenuedOwner) SetSelectedValuesAndEdited(vals []any, edited, callHandler bool) {
+func (ml *MenuList) SetSelectedValuesAndEdited(vals []any, edited, callHandler bool) {
 outer:
-	for i, item := range o.getItems() {
+	for i, item := range ml.getItems() {
 		for j, v := range vals {
 			if reflect.DeepEqual(item.Value, v) {
-				o.fixedItems[i].Selected = true
+				ml.fixedItems[i].Selected = true
 				zslices.RemoveAt(&vals, j)
 				continue outer
 			}
 		}
-		o.fixedItems[i].Selected = false
+		ml.fixedItems[i].Selected = false
 	}
-	o.UpdateTitleAndImage()
-	if callHandler && o.SelectedHandlerFunc != nil {
-		o.SelectedHandlerFunc(edited)
+	ml.UpdateTitleAndImage()
+	if callHandler && ml.SelectedHandlerFunc != nil {
+		ml.SelectedHandlerFunc(edited)
 	}
 }
 
-func (o *MenuedOwner) SetSelectedValues(vals []any) {
-	o.SetSelectedValuesAndEdited(vals, false, true)
+func (ml *MenuList) SetSelectedValues(vals []any) {
+	ml.SetSelectedValuesAndEdited(vals, false, true)
 }
 
-func (o *MenuedOwner) SetSelectedValue(val any) {
-	o.SetSelectedValues([]any{val})
+func (ml *MenuList) SetSelectedValue(val any) {
+	ml.SetSelectedValues([]any{val})
 }
 
-func (o *MenuedOwner) RegenerateItems() {
-	o.getItems()
+func (ml *MenuList) RegenerateItems() {
+	ml.getItems()
 }
 
-func (o *MenuedOwner) getItems() []MenuedOItem {
-	items := o.fixedItems
-	if o.CreateItemsFunc != nil {
-		items = o.CreateItemsFunc()
-		o.fixedItems = items
+func (ml *MenuList) getItems() []MenuListItem {
+	items := ml.fixedItems
+	if ml.CreateItemsFunc != nil {
+		items = ml.CreateItemsFunc()
+		ml.fixedItems = items
 	}
 	if zkeyboard.ModifiersAtPress != zkeyboard.ModifierAlt {
-		items = zslices.FilteredFunc(items, func(i MenuedOItem) bool {
+		items = zslices.FilteredFunc(items, func(i MenuListItem) bool {
 			if strings.HasSuffix(i.Name, "†") && !i.Selected {
 				return false
 			}
@@ -456,35 +460,35 @@ func (o *MenuedOwner) getItems() []MenuedOItem {
 		})
 	}
 	items = zslices.Copy(items)
-	if o.RowFormat != "" {
+	if ml.RowFormat != "" {
 		for i, item := range items {
 			if !item.IsSeparator {
-				items[i].Name = getRowString(o.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+				items[i].Name = getRowString(ml.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
 			}
 		}
 	}
-	if o.EditFunc != nil {
-		if o.CreateItemsFunc == nil {
+	if ml.EditFunc != nil {
+		if ml.CreateItemsFunc == nil {
 			for i, item := range items {
 				if item.IsSeparator {
-					items = o.fixedItems[:i]
+					items = ml.fixedItems[:i]
 					break
 				}
 			}
 		}
 		name := "item"
-		var item MenuedOItem
-		o.EditFunc(&item, EditTypeName)
+		var item MenuListItem
+		ml.EditFunc(&item, EditTypeName)
 		if item.Name != "" {
 			name = item.Name
 		}
-		items = append(items, MenuedOItemSeparator)
-		add := MenuedFuncAction("Add "+name, func() {
+		items = append(items, MenuListItemSeparator)
+		add := MenuListFuncAction("Add "+name, func() {
 			zalert.PromptForText("Name of "+name, "", func(s string) {
-				var nitem MenuedOItem
+				var nitem MenuListItem
 				nitem.Name = s
-				o.EditFunc(&nitem, EditCreate)
-				items = append([]MenuedOItem{nitem}, items...)
+				ml.EditFunc(&nitem, EditCreate)
+				items = append([]MenuListItem{nitem}, items...)
 				for i, item := range items {
 					if item.IsSeparator { // sort until separator
 						sort.Slice(items[:i], func(i, j int) bool {
@@ -496,25 +500,25 @@ func (o *MenuedOwner) getItems() []MenuedOItem {
 			})
 		})
 		items = append(items, add)
-		sel := o.SelectedItem()
+		sel := ml.SelectedItem()
 		if sel != nil && sel.Value != nil && !reflect.ValueOf(sel.Value).IsZero() {
-			rename := MenuedFuncAction(`Rename "`+sel.Name+`"`, func() {
+			rename := MenuListFuncAction(`Rename "`+sel.Name+`"`, func() {
 				zalert.PromptForText("Change name of "+sel.Name, sel.Name, func(answer string) {
-					_, si := o.itemForValue(sel.Value)
+					_, si := ml.itemForValue(sel.Value)
 					zlog.Assert(si != -1)
 					items[si].Name = answer
-					o.EditFunc(&items[si], EditRename)
-					o.UpdateTitleAndImage()
+					ml.EditFunc(&items[si], EditRename)
+					ml.UpdateTitleAndImage()
 				})
 			})
-			del := MenuedFuncAction(`Delete "`+sel.Name+`"…`, func() {
+			del := MenuListFuncAction(`Delete "`+sel.Name+`"…`, func() {
 				zalert.Ask(`Do you want to delete the region "`+sel.Name+`"?`, func(ok bool) {
 					if !ok {
 						return
 					}
-					_, si := o.itemForValue(sel.Value)
+					_, si := ml.itemForValue(sel.Value)
 					zlog.Assert(si != -1)
-					o.EditFunc(&items[si], EditDelete)
+					ml.EditFunc(&items[si], EditDelete)
 					zslices.RemoveAt(&items, si)
 				})
 			})
@@ -525,22 +529,22 @@ func (o *MenuedOwner) getItems() []MenuedOItem {
 	return items
 }
 
-func (o *MenuedOwner) itemForValue(value any) (*MenuedOItem, int) {
-	for i, item := range o.fixedItems {
+func (ml *MenuList) itemForValue(value any) (*MenuListItem, int) {
+	for i, item := range ml.fixedItems {
 		if reflect.DeepEqual(item.Value, value) {
-			return &o.fixedItems[i], i
+			return &ml.fixedItems[i], i
 		}
 	}
 	return nil, -1
 }
 
-func (o *MenuedOwner) ChangeNameForValue(name string, value any) {
-	if zlog.ErrorIf(value == nil, o.View.ObjectName()) {
+func (ml *MenuList) ChangeNameForValue(name string, value any) {
+	if zlog.ErrorIf(value == nil, ml.View.ObjectName()) {
 		return
 	}
-	for i, item := range o.fixedItems {
+	for i, item := range ml.fixedItems {
 		if reflect.DeepEqual(item.Value, value) {
-			o.fixedItems[i].Name = name
+			ml.fixedItems[i].Name = name
 			return
 		}
 	}
@@ -558,45 +562,45 @@ const (
 	rightMarg     = 4
 )
 
-func (o *MenuedOwner) popup() {
-	o.popupScrolledTo("", nil)
+func (ml *MenuList) popup() {
+	ml.popupScrolledTo("", nil)
 }
 
 // popupScrolledTo opens the popup. If shown isn't nil, it scrolls to the row for item name crumb, and calls shown with the
 // row's view (nil if there is no such row) once the popup is presented.
-func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) {
+func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	allAction := true
-	o.hasShortcut = false
-	setItems := func() { o.popupItems = o.getItems() }
+	ml.hasShortcut = false
+	setItems := func() { ml.popupItems = ml.getItems() }
 	if shown != nil { // opened by search navigation: get all items, like the search did, so the row searched for is there
 		zuiparts.WithSearchItemsMode(setItems)
 	} else {
 		setItems()
 	}
-	for _, item := range o.popupItems {
+	for _, item := range ml.popupItems {
 		if !item.IsAction {
 			allAction = false
 		}
 		if item.Shortcut.Key != zkeyboard.KeyNone {
-			o.hasShortcut = true
+			ml.hasShortcut = true
 		}
 	}
 	stack := zcontainer.StackViewVert("menued-pop-stack")
-	o.currentPopupStack = stack
+	ml.currentPopupStack = stack
 	stack.SetMargin(zgeo.RectFromXY2(0, topMarg, 0, -bottomMarg))
 	list := zgridlist.NewView("menu-list")
-	o.currentList = list
+	ml.currentList = list
 	list.SetMargin(zgeo.RectFromXY2(0, 0, -8, 0))
 	list.FocusWidth = 0
 	list.JSSet("className", "znofocus")
-	stack.SetBGColor(o.BGColor)
-	list.MultiSelectable = o.IsMultiple
-	list.Selectable = !o.IsMultiple
-	list.HoverColor = o.HoverColor
+	stack.SetBGColor(ml.BGColor)
+	list.MultiSelectable = ml.IsMultiple
+	list.Selectable = !ml.IsMultiple
+	list.HoverColor = ml.HoverColor
 	list.BorderColor.Valid = false
 	list.SelectColor = zgeo.ColorClear
 	list.PressedColor = zgeo.ColorClear
-	list.CellColor = o.BGColor
+	list.CellColor = ml.BGColor
 	list.MakeFullSize = true
 	list.MaxColumns = 1
 	list.MultiplyColorAlternate = 1
@@ -605,58 +609,58 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 	list.DeselectOnEscape = false
 	list.CellColorFunc = func(id string) zgeo.Color {
 		i := list.IndexOfID(id)
-		if o.popupItems[i].IsDebug {
+		if ml.popupItems[i].IsDebug {
 			return zstyle.DebugBackgroundColor()
 		}
 		return list.CellColor
 	}
 	stack.Add(list, zgeo.TopLeft|zgeo.Expand)
-	lineHeight := o.Font.LineHeight() + 6
+	lineHeight := ml.Font.LineHeight() + 6
 	list.CellHeightFunc = func(id string) float64 {
 		i, _ := strconv.Atoi(id)
-		if o.popupItems[i].IsSeparator {
+		if ml.popupItems[i].IsSeparator {
 			return 1
 		}
 		return lineHeight
 	}
 	list.CellCountFunc = func() int {
-		return len(o.popupItems)
+		return len(ml.popupItems)
 	}
 	list.IDAtIndexFunc = func(i int) string {
 		return strconv.Itoa(i)
 	}
-	list.UpdateCellSelectionFunc = o.updateCellSelection
+	list.UpdateCellSelectionFunc = ml.updateCellSelection
 
-	for i, item := range o.popupItems {
+	for i, item := range ml.popupItems {
 		if item.IsDisabled {
 			list.DisabledCells[strconv.Itoa(i)] = true
 		}
 	}
 	rm := float64(rightMarg)
-	if o.HasLabelColor {
+	if ml.HasLabelColor {
 		rm += 24
 	}
-	list.CreateCellFunc = o.createRow
+	list.CreateCellFunc = ml.createRow
 	var max string
-	for _, item := range o.popupItems {
+	for _, item := range ml.popupItems {
 		if len(item.Name) > len(max) {
 			max = item.Name
 		}
 	}
-	w := ztextinfo.WidthOfString(max, o.Font) * 1.1
-	if !allAction && !o.IsStatic {
+	w := ztextinfo.WidthOfString(max, ml.Font) * 1.1
+	if !allAction && !ml.IsStatic {
 		w += checkWidth + gap
 	}
-	if o.ImagePath != "" {
+	if ml.ImagePath != "" {
 		w += imageWidth + gap
 	}
-	if o.hasShortcut {
+	if ml.hasShortcut {
 		w += shortcutWidth + gap
 	}
 	w += 40 // test
-	zfloat.Maximize(&w, o.MinWidth)
+	zfloat.Maximize(&w, ml.MinWidth)
 	list.SetMinSize(zgeo.SizeD(w, 0))
-	if len(o.popupItems) < 20 {
+	if len(ml.popupItems) < 20 {
 		list.ShowBar = false
 	}
 	var typing typeAheadState
@@ -673,20 +677,20 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 				return true
 			}
 		}
-		for i, item := range o.popupItems {
+		for i, item := range ml.popupItems {
 			if item.Shortcut.Key == km.Key && item.Shortcut.Modifier == km.Modifier {
 				list.SelectCell(strconv.Itoa(i), true, false, nil)
 				return true
 			}
 		}
-		return o.typeAhead(list, km, down, &typing)
+		return ml.typeAhead(list, km, down, &typing)
 	}
 	list.HandleSelectionChangedFunc = func() {
-		if o.IsStatic {
-			if o.StaticSelectedHandlerFunc != nil {
+		if ml.IsStatic {
+			if ml.StaticSelectedHandlerFunc != nil {
 				ids := list.SelectedIDs()
 				if len(ids) == 1 {
-					o.StaticSelectedHandlerFunc(ids[0])
+					ml.StaticSelectedHandlerFunc(ids[0])
 				}
 			}
 			return
@@ -694,61 +698,61 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 		ids := list.SelectedIDs()
 		if len(ids) == 1 {
 			i, _ := strconv.Atoi(ids[0])
-			item := o.popupItems[i]
+			item := ml.popupItems[i]
 			if item.IsSeparator {
 				zpresent.Close(stack, false, nil)
 				return
 			}
 			if item.IsAction {
-				// o.popupItems[i].Selected = false
+				// ml.popupItems[i].Selected = false
 				if item.Function != nil {
 					zpresent.Close(stack, false, nil)
 					item.Function()
-					// o.getItems() // getItems+UpdateTitleAndImage assumes things; Entire view owning menu might be gone... removing to see what will happen
-					// o.UpdateTitleAndImage()
-					if !o.isRemoved {
-						o.getItems()
-						o.UpdateTitleAndImage()
+					// ml.getItems() // getItems+UpdateTitleAndImage assumes things; Entire view owning menu might be gone... removing to see what will happen
+					// ml.UpdateTitleAndImage()
+					if !ml.isRemoved {
+						ml.getItems()
+						ml.UpdateTitleAndImage()
 					}
-				} else if o.ActionHandlerFunc != nil {
+				} else if ml.ActionHandlerFunc != nil {
 					id := item.Value.(string)
 					zpresent.Close(stack, false, nil)
-					o.ActionHandlerFunc(id)
-					if !o.isRemoved {
-						o.getItems()
-						o.UpdateTitleAndImage()
+					ml.ActionHandlerFunc(id)
+					if !ml.isRemoved {
+						ml.getItems()
+						ml.UpdateTitleAndImage()
 					}
 				}
 				return
 			}
 		}
-		if !o.IsMultiple && len(ids) != 1 { // a single select menu always has a selection, so don't clear it
+		if !ml.IsMultiple && len(ids) != 1 { // a single select menu always has a selection, so don't clear it
 			return
 		}
 		oldSelected := map[string]bool{}
-		if !o.IsMultiple {
-			for i := range o.popupItems {
-				if o.popupItems[i].Selected {
+		if !ml.IsMultiple {
+			for i := range ml.popupItems {
+				if ml.popupItems[i].Selected {
 					oldSelected[strconv.Itoa(i)] = true
 				}
-				o.popupItems[i].Selected = false
+				ml.popupItems[i].Selected = false
 			}
 		}
 		if len(ids) == 1 {
 			i, _ := strconv.Atoi(ids[0])
-			o.popupItems[i].Selected = !o.popupItems[i].Selected
+			ml.popupItems[i].Selected = !ml.popupItems[i].Selected
 			list.LayoutCells(true)
-			if !o.IsMultiple {
+			if !ml.IsMultiple {
 				zpresent.Close(stack, false, nil)
 			}
 		}
 		for _, id := range ids {
 			oldSelected[id] = true
 		}
-		for _, pitem := range o.popupItems {
-			for j, sitem := range o.fixedItems {
+		for _, pitem := range ml.popupItems {
+			for j, sitem := range ml.fixedItems {
 				if reflect.DeepEqual(pitem.Value, sitem.Value) {
-					o.fixedItems[j].Selected = pitem.Selected
+					ml.fixedItems[j].Selected = pitem.Selected
 					break
 				}
 			}
@@ -756,12 +760,12 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 		for id := range oldSelected {
 			list.UpdateCellSelectionFunc(list, id)
 		}
-		if o.SelectedHandlerFunc != nil {
-			o.SelectedHandlerFunc(true)
+		if ml.SelectedHandlerFunc != nil {
+			ml.SelectedHandlerFunc(true)
 		}
-		o.UpdateTitleAndImage() // do this after select handler, as it calls getItems() which might clear selection
+		ml.UpdateTitleAndImage() // do this after select handler, as it calls getItems() which might clear selection
 		list.UnselectAll(false)
-		o.saveToStore()
+		ml.saveToStore()
 	}
 	att := zpresent.AttributesDefault()
 	att.Modal = true
@@ -771,13 +775,13 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 	att.ModalDropShadows[0].Blur = 2
 	att.ModalDismissOnEscapeKey = true
 	stack.SetStroke(1, zgeo.ColorNewGray(0.5, 1), false)
-	pos := o.PopPos
-	if o.View != nil {
-		nv := o.View.Native()
+	pos := ml.PopPos
+	if ml.View != nil {
+		nv := ml.View.Native()
 		pos = nv.AbsoluteRect().Pos
-		att.PlaceOverView = o.View                  // so it's presented in o.View's window, not the focused one
-		if shown == nil && len(o.popupItems) < 20 { // not scrolling, so row positions are known before layout
-			index, rowTop, rowH, found := o.selectedRowTop(list)
+		att.PlaceOverView = ml.View                  // so it's presented in ml.View's window, not the focused one
+		if shown == nil && len(ml.popupItems) < 20 { // not scrolling, so row positions are known before layout
+			index, rowTop, rowH, found := ml.selectedRowTop(list)
 			if found { // put the selected row over the button. Alignment makes pos the popup's top-left corner
 				pos.Y -= rowTop - (nv.Rect().Size.H-rowH)/2
 				att.Alignment = zgeo.Right | zgeo.Bottom
@@ -798,17 +802,17 @@ func (o *MenuedOwner) popupScrolledTo(crumb string, shown func(row zview.View)) 
 			list.Focus(true)
 		})
 		if shown != nil {
-			shown(list.ScrollToCellAndLayout(o.rowIDForCrumb(crumb)))
+			shown(list.ScrollToCellAndLayout(ml.rowIDForCrumb(crumb)))
 		}
 	}
 	att.ClosedFunc = func(dismissed bool) {
-		o.currentList = nil
-		if !dismissed || o.IsMultiple { // if multiple, we handle any select/deselect done
-			o.UpdateTitleAndImage()
-			if o.ClosedFunc != nil {
-				o.ClosedFunc()
+		ml.currentList = nil
+		if !dismissed || ml.IsMultiple { // if multiple, we handle any select/deselect done
+			ml.UpdateTitleAndImage()
+			if ml.ClosedFunc != nil {
+				ml.ClosedFunc()
 			}
-			o.UpdateTitleAndImage()
+			ml.UpdateTitleAndImage()
 		}
 	}
 	zpresent.PresentView(stack, att)
@@ -858,13 +862,13 @@ func (t *typeAheadState) find(names []string, skip func(i int) bool, current int
 }
 
 // typeAhead moves the popup's hover row to the row found by typing km, and returns true if km was a character it handled.
-func (o *MenuedOwner) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMod, down bool, t *typeAheadState) bool {
-	names := make([]string, len(o.popupItems))
-	for i, item := range o.popupItems {
+func (ml *MenuList) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMod, down bool, t *typeAheadState) bool {
+	names := make([]string, len(ml.popupItems))
+	for i, item := range ml.popupItems {
 		names[i] = item.Name
 	}
 	skip := func(i int) bool {
-		item := o.popupItems[i]
+		item := ml.popupItems[i]
 		return item.IsSeparator || item.IsDisabled || list.DisabledCells[strconv.Itoa(i)]
 	}
 	cur, err := strconv.Atoi(list.CurrentHoverID)
@@ -881,9 +885,9 @@ func (o *MenuedOwner) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMo
 }
 
 // selectedRowTop returns the index of the first selected item's row, its y from the top of the popup, and its height.
-func (o *MenuedOwner) selectedRowTop(list *zgridlist.GridListView) (index int, top, height float64, found bool) {
+func (ml *MenuList) selectedRowTop(list *zgridlist.GridListView) (index int, top, height float64, found bool) {
 	top = topMarg
-	for i, item := range o.popupItems {
+	for i, item := range ml.popupItems {
 		h := list.CellHeightFunc(strconv.Itoa(i))
 		if item.Selected && !item.IsAction && !item.IsSeparator {
 			return i, top, h, true
@@ -897,34 +901,34 @@ func (o *MenuedOwner) selectedRowTop(list *zgridlist.GridListView) (index int, t
 // removed with the popup, and it isn't interactive, so the row can still be pressed.
 // NavigateWithin opens the popup for a menu/<item name> crumbPath, scrolled to the row, and calls done with the row's view.
 // The row is marked by the caller, using FindChildWithCrumbs to find it.
-func (o *MenuedOwner) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
+func (ml *MenuList) NavigateWithin(crumbPath, searchText string, done func(subView zview.View, crumbPathLeft string)) {
 	if zuiparts.ExtractCrumb(&crumbPath) != "menu" {
 		done(nil, crumbPath)
 		return
 	}
 	crumb := zuiparts.ExtractCrumb(&crumbPath)
-	if o.View != nil {
-		o.MinWidth = o.View.Rect().Size.W
+	if ml.View != nil {
+		ml.MinWidth = ml.View.Rect().Size.W
 	}
-	o.popupScrolledTo(crumb, func(row zview.View) {
+	ml.popupScrolledTo(crumb, func(row zview.View) {
 		done(row, crumbPath)
 	})
 }
 
 // FindChildWithCrumbs finds the row view in a menu/<item name> crumbPath, if the popup is open and the row is created.
-func (o *MenuedOwner) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
+func (ml *MenuList) FindChildWithCrumbs(rootView zview.View, crumbPath string) (child zview.View, crumbPathLeft string, dir zgeo.Alignment) {
 	rest := crumbPath
-	if o.currentList == nil || zuiparts.ExtractCrumb(&rest) != "menu" {
+	if ml.currentList == nil || zuiparts.ExtractCrumb(&rest) != "menu" {
 		return nil, crumbPath, zgeo.AlignmentNone
 	}
-	id := o.rowIDForCrumb(zuiparts.ExtractCrumb(&rest))
+	id := ml.rowIDForCrumb(zuiparts.ExtractCrumb(&rest))
 	if id == "" {
 		return nil, crumbPath, zgeo.AlignmentNone
 	}
 	if rest != "" {
 		id += "/" + rest
 	}
-	child, crumbPathLeft, dir = o.currentList.FindChildWithCrumbs(o.currentList, id)
+	child, crumbPathLeft, dir = ml.currentList.FindChildWithCrumbs(ml.currentList, id)
 	if child == nil {
 		return nil, crumbPath, dir
 	}
@@ -934,8 +938,8 @@ func (o *MenuedOwner) FindChildWithCrumbs(rootView zview.View, crumbPath string)
 // rowIDForCrumb returns the id of the open popup's row for the item named crumb, or "" if it has none.
 // The name is the crumb, not the index, as the items when searching can differ from the ones when opening,
 // like actions that need a selection.
-func (o *MenuedOwner) rowIDForCrumb(crumb string) string {
-	for i, item := range o.popupItems {
+func (ml *MenuList) rowIDForCrumb(crumb string) string {
+	for i, item := range ml.popupItems {
 		if item.Name == crumb {
 			return strconv.Itoa(i)
 		}
@@ -943,29 +947,29 @@ func (o *MenuedOwner) rowIDForCrumb(crumb string) string {
 	return ""
 }
 
-func (o *MenuedOwner) ClosePopup() {
-	if o.currentPopupStack != nil {
-		zpresent.Close(o.currentPopupStack, false, nil)
+func (ml *MenuList) ClosePopup() {
+	if ml.currentPopupStack != nil {
+		zpresent.Close(ml.currentPopupStack, false, nil)
 	}
 }
 
-func (o *MenuedOwner) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
-	items := o.getItems()
+func (ml *MenuList) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
+	items := ml.getItems()
 	for i, item := range items {
 		if item.IsDisabled {
 			continue
 		}
 		if item.Shortcut.Matches(sc) {
-			if o.CreateItemsFunc != nil {
-				// o.items = o.CreateItemsFunc() // we need to re-generate menu items -- done in getItems above
+			if ml.CreateItemsFunc != nil {
+				// ml.items = ml.CreateItemsFunc() // we need to re-generate menu items -- done in getItems above
 				item = items[i]
 				if item.Function != nil {
 					go item.Function()
 					return true
 				}
-				zlog.Assert(o.ActionHandlerFunc != nil)
+				zlog.Assert(ml.ActionHandlerFunc != nil)
 				id := item.Value.(string)
-				o.ActionHandlerFunc(id)
+				ml.ActionHandlerFunc(id)
 				return true
 			}
 		}
@@ -973,20 +977,20 @@ func (o *MenuedOwner) HandleShortcut(sc zkeyboard.KeyMod, inFocus bool) bool {
 	return false
 }
 
-func (o *MenuedOwner) updateCellSelection(grid *zgridlist.GridListView, id string) {
+func (ml *MenuList) updateCellSelection(grid *zgridlist.GridListView, id string) {
 	// zlog.Info("updateCellSelection:", id)
 	i, _ := strconv.Atoi(id)
-	if zlog.ErrorIf(i >= len(o.popupItems), i, len(o.popupItems), o.Name) {
+	if zlog.ErrorIf(i >= len(ml.popupItems), i, len(ml.popupItems), ml.Name) {
 		return
 	}
-	item := o.popupItems[i]
-	col := o.TextColor
+	item := ml.popupItems[i]
+	col := ml.TextColor
 	if grid.IsHoverCell(id) {
 		col = grid.HoverColor.ContrastingGray()
 	} else if item.TextColor.Valid {
 		col = item.TextColor
 	}
-	if item.IsDisabled || o.IsStatic {
+	if item.IsDisabled || ml.IsStatic {
 		col.SetOpacity(0.5)
 	}
 	v := grid.CellView(id)
@@ -1006,10 +1010,10 @@ func (o *MenuedOwner) updateCellSelection(grid *zgridlist.GridListView, id strin
 	})
 }
 
-func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.View {
+func (ml *MenuList) createRow(grid *zgridlist.GridListView, id string) zview.View {
 	v := zcontainer.New("id")
 	i, _ := strconv.Atoi(id)
-	item := o.popupItems[i]
+	item := ml.popupItems[i]
 	if item.IsSeparator {
 		v.SetDrawHandler(func(rect zgeo.Rect, canvas *zcanvas.Canvas, view zview.View) {
 			canvas.SetColor(zstyle.DefaultBGColor())
@@ -1024,7 +1028,7 @@ func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.V
 	if !item.IsAction {
 		status := zlabel.New("")
 		status.SetObjectName("status")
-		status.SetFont(o.Font)
+		status.SetFont(ml.Font)
 		if item.Selected {
 			status.SetText("√")
 		}
@@ -1034,7 +1038,7 @@ func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.V
 	title := zlabel.New(item.Name)
 	title.SetText(item.Name)
 	title.SetObjectName("title")
-	font := *o.Font
+	font := *ml.Font
 	if item.IsAction {
 		font.Style = zgeo.FontStyleItalic
 	}
@@ -1043,15 +1047,15 @@ func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.V
 
 	marg.W = 8
 
-	if o.ImagePath != "" {
+	if ml.ImagePath != "" {
 		sval := fmt.Sprint(item.Value)
-		spath := path.Join(o.ImagePath, sval+".png")
+		spath := path.Join(ml.ImagePath, sval+".png")
 		iv := zimageview.NewWithCachedPath(spath, zgeo.SizeD(32, 20))
 		iv.DownsampleImages = true
 		v.Add(iv, zgeo.CenterRight, marg)
 		marg.W += gap + imageWidth
 	}
-	if o.HasLabelColor {
+	if ml.HasLabelColor {
 		if item.LabelColor.Valid {
 			cv := zcustom.NewView(id)
 			col := item.LabelColor
@@ -1067,12 +1071,12 @@ func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.V
 		}
 		marg.W += gap + colorWidth
 	}
-	if o.hasShortcut {
+	if ml.hasShortcut {
 		singleLetterKey := false
 		str := item.Shortcut.AsString(singleLetterKey)
 		keyLabel := zlabel.New(str)
 		title.SetObjectName("shortcut")
-		font := o.Font
+		font := ml.Font
 		font.Style = zgeo.FontStyleBold
 		keyLabel.SetFont(font)
 		v.Add(keyLabel, zgeo.CenterRight, marg)
@@ -1081,32 +1085,32 @@ func (o *MenuedOwner) createRow(grid *zgridlist.GridListView, id string) zview.V
 	return v
 }
 
-func (o *MenuedOwner) saveToStore() {
-	if o.StoreKey != "" {
+func (ml *MenuList) saveToStore() {
+	if ml.StoreKey != "" {
 		dict := zdict.Dict{}
-		for _, item := range o.fixedItems {
+		for _, item := range ml.fixedItems {
 			if item.Selected {
 				str := fmt.Sprint(item.Value)
 				dict[str] = true
 			}
 		}
-		zkeyvalue.DefaultStore.SetDict(dict, o.StoreKey, true)
+		zkeyvalue.DefaultStore.SetDict(dict, ml.StoreKey, true)
 	}
-	o.needsSave = false
+	ml.needsSave = false
 }
 
-func (o *MenuedOwner) Dump() {
-	for _, item := range o.fixedItems {
+func (ml *MenuList) Dump() {
+	for _, item := range ml.fixedItems {
 		zlog.Info("MDump:", item.Name, item.Selected)
 	}
 }
 
-func (o *MenuedOwner) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
-	si := parent.MakeChild(searchText, zuiparts.NormalField, o.Name, "menu", "", reflect.TypeOf(o), "", !recursive)
+func (ml *MenuList) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
+	si := parent.MakeChild(searchText, zuiparts.NormalField, ml.Name, "menu", "", reflect.TypeOf(ml), "", !recursive)
 	if !recursive {
 		return
 	}
-	for _, ditem := range o.getItems() {
+	for _, ditem := range ml.getItems() {
 		if ditem.IsDebug && !zui.DebugOwnerMode || ditem.IsSeparator {
 			continue
 		}

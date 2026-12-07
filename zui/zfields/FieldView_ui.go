@@ -77,7 +77,7 @@ type FieldViewParameters struct {
 	IsEditOnNewStruct         bool // IsEditOnNewStruct when an just-created struct is being edited. Menus can have a storage key-value to set last-used option then for example
 	CheckerOddItems           bool
 	triggerHandlers           map[trigger]func(ap ActionPack) bool // triggerHandlers is a map of functions to call if an action occurs in this FieldView. Somewhat replacing ActionHandler
-	CreateActionMenuItemsFunc func(sid string) []zmenu.MenuedOItem // If a field with FlagIsActions is found, this func is called to create the action items.
+	CreateActionMenuItemsFunc func(sid string) []zmenu.MenuListItem // If a field with FlagIsActions is found, this func is called to create the action items.
 }
 
 type ActionPack struct {
@@ -111,7 +111,7 @@ var (
 	fieldViewEdited         = map[string]time.Time{}
 	textFilters             = map[string]func(string) string{}
 	EnableLog               zlog.Enabler
-	enumEditHandlers        = map[string]func(item *zmenu.MenuedOItem, action zmenu.EditAction){}
+	enumEditHandlers        = map[string]func(item *zmenu.MenuListItem, action zmenu.EditAction){}
 	fieldToTextTransformers = map[string]func(val, structure any, label *zlabel.Label){}
 )
 
@@ -161,7 +161,7 @@ func GetTextFilter(name string) func(string) string {
 	return textFilters[name]
 }
 
-func RegisterEnumEditHandler(enumName string, handler func(item *zmenu.MenuedOItem, action zmenu.EditAction)) {
+func RegisterEnumEditHandler(enumName string, handler func(item *zmenu.MenuListItem, action zmenu.EditAction)) {
 	enumEditHandlers[enumName] = handler
 }
 
@@ -555,7 +555,7 @@ func (v *FieldView) updateField(index int, rval reflect.Value, sf reflect.Struct
 	}
 	menuType, _ := foundView.(zmenu.MenuType)
 	if menuType == nil {
-		o := zmenu.OwnerForView(foundView)
+		o := zmenu.MenuListForView(foundView)
 		if o != nil {
 			menuType = o
 		}
@@ -1200,137 +1200,101 @@ func maybeAskBeforeAction(f *Field, action func()) {
 	})
 }
 
-func (v *FieldView) makeMenuedOwner(static, isSlice, isEdit bool, rval reflect.Value, f *Field, items zdict.Items) zview.View {
-	isImage := (f.ImageFixedPath != "")
-	menuOwner := zmenu.NewMenuedOwner()
-	menuOwner.IsStatic = static
-	menuOwner.IsMultiple = isSlice
-
-	if isEdit {
-		zlog.Assert(!isSlice)
-		menuOwner.EditFunc = enumEditHandlers[f.Enum]
-	}
-	if v.params.IsEditOnNewStruct {
-		menuOwner.StoreKey = f.ValueStoreKey
-	}
-	menuOwner.SetTitle = true
-	for _, format := range strings.Split(f.Format, "|") {
-		if menuOwner.TitleIsAll == " " {
-			menuOwner.TitleIsAll = format
-		}
-		switch format {
-		case "all":
-			menuOwner.TitleIsAll = " "
-		case "%d":
-			menuOwner.GetTitleFunc = func(icount int) string { return strconv.Itoa(icount) }
-		case `title`:
-			menuOwner.TitleIsValueIfOne = true
-		default:
-			menuOwner.PluralableWord = format
-		}
-	}
-	menuOwner.ShowZeroAsEmpty = f.HasFlag(FlagAllowEmptyAsZero)
-	mItems := zmenu.MOItemsFromZDictItemsAndValues(items, rval.Interface(), f.Flags&FlagIsActions != 0)
-
-	var menu *zmenu.MenuView
-	if isImage {
-		menu = zmenu.NewImageViewWithOwner(menuOwner, mItems, f.ImageFixedPath, f.Size)
-	} else {
-		menu = zmenu.NewViewWithOwner(menuOwner, mItems)
-		if len(f.Colors) != 0 {
-			menu.SetColor(zgeo.ColorFromString(f.Colors[0]))
-		}
-	}
-	var view zview.View
-	view = menu
-	// SetAuthenticationIDAsDefaultForSliceViewview := menu
-	if menuOwner.IsStatic {
-		menuOwner.StaticSelectedHandlerFunc = func(id string) {
-			idVal := reflect.ValueOf(id)
-			callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: PressedAction, RVal: idVal, View: &view})
-		}
-	}
-	menuOwner.SelectedHandlerFunc = func(edited bool) {
-		sel := menuOwner.SelectedItem()
-		if sel != nil {
-			kind := reflect.ValueOf(sel.Value).Kind()
-			if menuOwner.IsStatic {
-				if kind != reflect.Ptr && kind != reflect.Struct {
-					callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: PressedAction, RVal: rval, View: &view})
-				}
-			} else {
-				if menuOwner.IsMultiple {
-					allSelected := menuOwner.SelectedItems()
-					slicePtr := rval.Addr().Interface()
-					zslices.Empty(slicePtr)
-					for _, item := range allSelected {
-						zslices.AddAtEnd(slicePtr, item.Value)
-					}
-					return
-				}
-				if sel.Value != nil {
-					val, _ := v.fieldToDataItem(f, menu)
-					val.Set(reflect.ValueOf(sel.Value))
-				}
-			}
-		}
-
-		ap := ActionPack{Field: f, Action: EditedAction, RVal: rval, View: &view}
-		v.callTriggerHandler(ap)
-		// zlog.Info("MV.Call action:", f.Name, rval)
-		callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: EditedAction, RVal: rval, View: &view})
-	}
-	menuOwner.ClosedFunc = func() {
-		if menuOwner.IsMultiple {
-			zlog.Assert(isSlice)
-			zslices.Empty(rval.Addr().Interface())
-			for _, mi := range menuOwner.SelectedItems() {
-				zslices.AddAtEnd(rval.Addr().Interface(), mi.Value)
-			}
-		}
-	}
-	return menu
-}
-
-func (v *FieldView) makeSimpleMenu(rval reflect.Value, f *Field, items zdict.Items) zview.View {
+// makeMenu makes a MenuView for rval's field, with items. It is static if the field is, selects several values if rval is a slice,
+// and can edit items if the field's enum has an edit handler. f.Format is title formats separated by |: "all", "%d", "title",
+// a row format with $N and/or $V, or a word to pluralize for the title.
+func (v *FieldView) makeMenu(rval reflect.Value, f *Field, items zdict.Items) zview.View {
+	isSlice := rval.Kind() == reflect.Slice
 	name := f.Name + "Menu"
 	if v.params.IsEditOnNewStruct && f.ValueStoreKey != "" && !v.IsRows() {
 		name = "key:" + f.ValueStoreKey
 	}
-	menu := zmenu.NewView(name, items, rval.Interface())
-	menu.Owner.RowFormat = f.Format
+	ml := zmenu.NewMenuList()
+	ml.Name = name
+	ml.IsStatic = f.IsStatic()
+	ml.IsMultiple = isSlice
+	ml.SetTitle = true
+	ml.ShowZeroAsEmpty = f.HasFlag(FlagAllowEmptyAsZero)
+	if editFunc, isEdit := enumEditHandlers[f.Enum]; isEdit {
+		zlog.Assert(!isSlice)
+		ml.EditFunc = editFunc
+	}
+	if v.params.IsEditOnNewStruct {
+		ml.StoreKey = f.ValueStoreKey
+	}
+	for _, format := range strings.Split(f.Format, "|") {
+		if ml.TitleIsAll == " " {
+			ml.TitleIsAll = format
+		}
+		switch {
+		case format == "":
+		case format == "all":
+			ml.TitleIsAll = " "
+		case format == "%d":
+			ml.GetTitleFunc = func(icount int) string { return strconv.Itoa(icount) }
+		case format == "title":
+			ml.TitleIsValueIfOne = true
+		case strings.Contains(format, "$N") || strings.Contains(format, "$V"):
+			ml.RowFormat = format
+		default:
+			ml.PluralableWord = format
+		}
+	}
+	mItems := zmenu.MenuListItemsFromZDictItemsAndValues(items, rval.Interface(), f.Flags&FlagIsActions != 0)
+	var menu *zmenu.MenuView
+	if f.ImageFixedPath != "" {
+		menu = zmenu.NewImageViewWithMenuList(ml, mItems, f.ImageFixedPath, f.Size)
+	} else {
+		menu = zmenu.NewViewWithMenuList(ml, mItems)
+		if len(f.Colors) != 0 {
+			menu.SetColor(zgeo.ColorFromString(f.Colors[0]))
+		}
+	}
 	menu.SetMaxWidth(f.MaxWidth)
-	var view zview.View
-	view = menu
+	var view zview.View = menu
+	if ml.IsStatic {
+		ml.StaticSelectedHandlerFunc = func(id string) {
+			idVal := reflect.ValueOf(id)
+			callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: PressedAction, RVal: idVal, View: &view})
+		}
+	}
+	setSliceFromMenu := func() {
+		slicePtr := rval.Addr().Interface()
+		zslices.Empty(slicePtr)
+		for _, item := range ml.SelectedItems() {
+			zslices.AddAtEnd(slicePtr, item.Value)
+		}
+	}
 	menu.SetSelectedHandler(func(edited bool) {
-		val, _ := v.fieldToDataItem(f, menu)
-		isZero := true
-		if val.IsValid() {
-			isZero = val.IsZero()
+		switch {
+		case ml.IsStatic:
+			sel := ml.SelectedItem()
+			if sel != nil {
+				kind := reflect.ValueOf(sel.Value).Kind()
+				if kind != reflect.Ptr && kind != reflect.Struct {
+					callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: PressedAction, RVal: rval, View: &view})
+				}
+			}
+		case ml.IsMultiple:
+			setSliceFromMenu()
+			return
+		default:
+			val, _ := v.fieldToDataItem(f, menu) // sets the field from the menu
+			isZero := !val.IsValid() || val.IsZero()
+			v.updateShowEnableFromZeroer(isZero, true, menu.ObjectName())
+			v.updateShowEnableFromZeroer(isZero, false, menu.ObjectName())
 		}
 		action := DataChangedAction
 		if edited {
 			action = EditedAction
 		}
-		// zlog.Info("Menu Edited", v.Hierarchy(), f.Name, isZero, val, menu.CurrentValue())
-		v.updateShowEnableFromZeroer(isZero, true, menu.ObjectName())
-		v.updateShowEnableFromZeroer(isZero, false, menu.ObjectName())
-		ap := ActionPack{Field: f, Action: action, RVal: rval, View: &view}
-		v.callTriggerHandler(ap)
+		v.callTriggerHandler(ActionPack{Field: f, Action: action, RVal: rval, View: &view})
 		callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: action, RVal: rval, View: &view})
 	})
-	return view
-}
-
-func (v *FieldView) makeMenu(rval reflect.Value, f *Field, items zdict.Items) zview.View {
-	static := f.IsStatic() //|| v.params.AllStatic
-	isSlice := rval.Kind() == reflect.Slice
-	// zlog.Info("makeMenu", f.Name, f.IsStatic(), v.params.AllStatic, isSlice, rval.Kind(), len(items))
-	_, isEdit := enumEditHandlers[f.Enum]
-	if static || isSlice || isEdit {
-		return v.makeMenuedOwner(static, isSlice, isEdit, rval, f, items)
+	if ml.IsMultiple {
+		ml.ClosedFunc = setSliceFromMenu
 	}
-	return v.makeSimpleMenu(rval, f, items)
+	return menu
 }
 
 func getTimeString(rval reflect.Value, f *Field) string {
@@ -1862,9 +1826,9 @@ func (v *FieldView) createActionMenu(f *Field, sid string) zview.View {
 	actions.SetLightenAmountForMode(0.5)
 	// actions.MixColorForDarkMode = DarkModeWhiten
 	// actions.DownsampleImages = true
-	menu := zmenu.NewMenuedOwner()
+	menu := zmenu.NewMenuList()
 	menu.Build(actions) // do we need to do this?
-	menu.CreateItemsFunc = func() []zmenu.MenuedOItem {
+	menu.CreateItemsFunc = func() []zmenu.MenuListItem {
 		return v.params.CreateActionMenuItemsFunc(sid)
 	}
 	actions.ShortCutHandler = menu

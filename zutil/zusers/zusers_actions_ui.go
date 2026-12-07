@@ -19,34 +19,34 @@ func NewActionsIcon() *zimageview.XImageView {
 	actions := zimageview.XNew("user", "images/zcore/head-dark.png", zgeo.SizeD(18, 18))
 	actions.DownsampleImages = true
 	actions.SetDefaultLightenAmountForMode()
-	actionMenu := zmenu.NewMenuedOwner()
-	actionMenu.CreateItemsFunc = func() []zmenu.MenuedOItem {
+	actionMenu := zmenu.NewMenuList()
+	actionMenu.CreateItemsFunc = func() []zmenu.MenuListItem {
 		if CurrentUser.UserID == 0 {
-			return []zmenu.MenuedOItem{}
+			return []zmenu.MenuListItem{}
 		}
-		var items []zmenu.MenuedOItem
+		var items []zmenu.MenuListItem
 		isAdmin := IsAdmin(CurrentUser.Permissions)
 		if CurrentUser.UserID != 0 {
 			user := CurrentUser.UserName
 			if isAdmin {
 				user += " " + AdminStar
 			}
-			items = append(items, zmenu.MenuedFuncAction(user, showProfile), zmenu.MenuedOItemSeparator)
+			items = append(items, zmenu.MenuListFuncAction(user, showProfile), zmenu.MenuListItemSeparator)
 		}
 		items = append(items,
-			zmenu.MenuedFuncAction("Change Password…", changePassword),
-			zmenu.MenuedFuncAction("Change "+UserNameType()+"…", changeUserName),
+			zmenu.MenuListFuncAction("Change Password…", changePassword),
+			zmenu.MenuListFuncAction("Change "+UserNameType()+"…", changeUserName),
 		)
 		if isAdmin {
 			items = append(items,
-				zmenu.MenuedOItemSeparator,
-				zmenu.MenuedFuncAction("Show User List", showUserList),
+				zmenu.MenuListItemSeparator,
+				zmenu.MenuListFuncAction("Show User List", showUserList),
 			)
 		}
 		items = append(items,
-			zmenu.MenuedOItemSeparator,
-			zmenu.MenuedFuncAction("Logout", logoutUser),
-			zmenu.MenuedFuncAction("Help…", func() {
+			zmenu.MenuListItemSeparator,
+			zmenu.MenuListFuncAction("Logout", logoutUser),
+			zmenu.MenuListFuncAction("Help…", func() {
 				zwidgets.DocumentationViewPresent("users.md", "", "", zwidgets.DocumentationViewDefaultModal, nil)
 			}),
 		)

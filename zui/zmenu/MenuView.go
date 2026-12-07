@@ -29,12 +29,12 @@ type MenuType interface {
 	UpdateItems(items zdict.Items, valuesSlicePtr any, isAction bool)
 }
 
-// MenuView is a button that pops up a menu of items, using its Owner, and shows a title label and, if framed, a corner, stroke and
+// MenuView is a button that pops up a menu of items, using its MenuList, and shows a title label and, if framed, a corner, stroke and
 // a free child arrows image. It is created by NewView, that selects a single value from zdict items,
-// or by NewViewWithOwner, where the caller sets up the owner and items.
+// or by NewViewWithMenuList, where the caller sets up the MenuList, which can be static or select several.
 type MenuView struct {
 	zcontainer.StackView
-	Owner                      *MenuedOwner
+	MenuList                   *MenuList
 	typing                     typeAheadState
 	WidthFromRows              bool // if set (the default), the width is that of the widest row, otherwise it is based on the title
 	label                      *zlabel.Label
@@ -48,47 +48,61 @@ type MenuView struct {
 const menuViewHeight = 22.0
 
 func NewView(name string, items zdict.Items, value any) *MenuView {
-	v := &MenuView{WidthFromRows: true}
-	v.Owner = NewMenuedOwner()
-	v.Owner.Name = name
-	v.Owner.SetTitle = true
-	v.init(name, true)
-	v.Owner.UpdateMenuedItems(nil)
-	v.Owner.Build(v)
-	v.Owner.SelectedHandlerFunc = v.handleOwnerSelected // after Build, which calls it
+	ml := NewMenuList()
+	ml.Name = name
+	ml.SetTitle = true
+	v := NewViewWithMenuList(ml, nil)
 	if len(items) > 0 {
 		v.UpdateItems(items, value, false)
 	}
 	return v
 }
 
-// NewViewWithOwner creates a framed MenuView that opens owner's popup with items when pressed, showing its title and selection.
-// The items, selection and handlers are all handled by owner, so the zdict item based methods of MenuView aren't used.
-func NewViewWithOwner(owner *MenuedOwner, items []MenuedOItem) *MenuView {
-	v := &MenuView{Owner: owner, WidthFromRows: true}
-	v.init(menuViewName(owner), true)
-	owner.UpdateMenuedItems(items)
-	owner.Build(v)
+// NewViewWithMenuList creates a framed MenuView that opens menuList's popup with items when pressed, showing its title and selection.
+// menuList should be set up before, as Build uses things like its StoreKey. If it has no SelectedHandlerFunc, MenuView's is used,
+// which calls the handler set with SetSelectedHandler.
+func NewViewWithMenuList(menuList *MenuList, items []MenuListItem) *MenuView {
+	v := &MenuView{MenuList: menuList, WidthFromRows: true}
+	v.init(menuViewName(menuList), true)
+	v.build(items)
 	return v
 }
 
-// NewImageViewWithOwner creates a MenuView with only an image, that opens owner's popup with items when pressed.
-func NewImageViewWithOwner(owner *MenuedOwner, items []MenuedOItem, imagePath string, size zgeo.Size) *MenuView {
-	v := &MenuView{Owner: owner} // image only, so width isn't from rows
-	v.init(menuViewName(owner), false)
+// build sets menuList's items and builds it with v.
+func (v *MenuView) build(items []MenuListItem) {
+	ml := v.MenuList
+	ml.UpdateMenuListItems(items)
+	ml.Build(v)
+	if ml.SelectedHandlerFunc == nil {
+		ml.SelectedHandlerFunc = v.handleMenuListSelected // after Build, which calls it
+	}
+	if v.isSingleSelect() {
+		v.ensureSelected()
+	}
+}
+
+// isSingleSelect is true if v's MenuList has one value selected, set from fixed items.
+func (v *MenuView) isSingleSelect() bool {
+	ml := v.MenuList
+	return !ml.IsMultiple && !ml.IsStatic && ml.CreateItemsFunc == nil && ml.EditFunc == nil
+}
+
+// NewImageViewWithMenuList creates a MenuView with only an image, that opens the MenuList popup with items when pressed.
+func NewImageViewWithMenuList(menuList *MenuList, items []MenuListItem, imagePath string, size zgeo.Size) *MenuView {
+	v := &MenuView{MenuList: menuList} // image only, so width isn't from rows
+	v.init(menuViewName(menuList), false)
 	iv := zimageview.XNew("image", imagePath, size)
 	iv.SetInteractive(false)
 	v.AddAdvanced(iv, zgeo.Center, zgeo.RectNull, zgeo.SizeNull, -1, true)
-	owner.UpdateMenuedItems(items)
-	owner.Build(v)
+	v.build(items)
 	return v
 }
 
-func menuViewName(owner *MenuedOwner) string {
-	if owner.Name == "" {
+func menuViewName(menuList *MenuList) string {
+	if menuList.Name == "" {
 		return "menu"
 	}
-	return owner.Name
+	return menuList.Name
 }
 
 // init sets up v. If framed, it gets a corner, stroke and arrows.
@@ -131,15 +145,15 @@ func (v *MenuView) init(name string, framed bool) {
 // typeAheadSelect selects the item found by typing km when the menu is closed and has focus, like a native select does.
 // It returns true if km was a character it handled.
 func (v *MenuView) typeAheadSelect(km zkeyboard.KeyMod, down bool) bool {
-	o := v.Owner
-	if o.IsMultiple || o.IsStatic || o.CreateItemsFunc != nil || o.EditFunc != nil { // those have items that are made when needed
+	if !v.isSingleSelect() { // others have several selected, or items that are made when needed
 		return false
 	}
-	items := o.fixedItems
+	ml := v.MenuList
+	items := ml.fixedItems
 	names := make([]string, len(items))
 	cur := -1
 	for i, item := range items {
-		names[i] = getRowString(o.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+		names[i] = getRowString(ml.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
 		if item.Selected && cur == -1 {
 			cur = i
 		}
@@ -150,9 +164,9 @@ func (v *MenuView) typeAheadSelect(km zkeyboard.KeyMod, down bool) bool {
 		for j := range items {
 			items[j].Selected = (j == i)
 		}
-		o.UpdateTitleAndImage()
-		if o.SelectedHandlerFunc != nil {
-			o.SelectedHandlerFunc(true)
+		ml.UpdateTitleAndImage()
+		if ml.SelectedHandlerFunc != nil {
+			ml.SelectedHandlerFunc(true)
 		}
 	}
 	return handled
@@ -181,15 +195,15 @@ func (v *MenuView) SetMinWidth(min float64) {
 	v.SetMinSize(s)
 }
 
-// SetSubPart and GetSubPart make MenuView a zview.SubPartOwner, so search finds its Owner.
+// SetSubPart and GetSubPart make MenuView a zview.SubPartOwner, so search finds its MenuList.
 func (v *MenuView) SetSubPart(sp any) {
-	if o, _ := sp.(*MenuedOwner); o != nil {
-		v.Owner = o
+	if o, _ := sp.(*MenuList); o != nil {
+		v.MenuList = o
 	}
 }
 
 func (v *MenuView) GetSubPart() any {
-	return v.Owner
+	return v.MenuList
 }
 
 func (v *MenuView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
@@ -201,20 +215,19 @@ func (v *MenuView) AddSearchItems(ctx context.Context, parent *zuiparts.SearchIt
 		si.Type = zuiparts.FillerField
 	}
 	if recursive {
-		zuiparts.AddSearchItemsIfAny(ctx, v.Owner, si, searchText, recursive)
+		zuiparts.AddSearchItemsIfAny(ctx, v.MenuList, si, searchText, recursive)
 	}
 	parent.AddIfMatch(si)
 }
 
-func (v *MenuView) handleOwnerSelected(edited bool) {
-	if !edited {
-		return
-	}
-	if v.storeKey != "" {
-		zkeyvalue.DefaultStore.SetItem(v.storeKey, v.Owner.SelectedValue(), true)
+// handleMenuListSelected is the MenuList's SelectedHandlerFunc, unless it had one. It stores the value if edited, and calls
+// the handler set with SetSelectedHandler.
+func (v *MenuView) handleMenuListSelected(edited bool) {
+	if edited && v.storeKey != "" {
+		zkeyvalue.DefaultStore.SetItem(v.storeKey, v.MenuList.SelectedValue(), true)
 	}
 	if v.selectedHandler != nil {
-		v.selectedHandler(!v.CurrentSelectIsProgramatic)
+		v.selectedHandler(edited && !v.CurrentSelectIsProgramatic)
 	}
 }
 
@@ -228,51 +241,56 @@ func (v *MenuView) ReadyToShow(beforeWindow bool) {
 }
 
 func (v *MenuView) Empty() {
-	v.Owner.Empty()
-	v.Owner.UpdateTitleAndImage()
+	v.MenuList.Empty()
+	v.MenuList.UpdateTitleAndImage()
 }
 
 func (v *MenuView) AddSeparator() {
-	v.Owner.AddSeparator()
+	v.MenuList.AddSeparator()
 }
 
 func (v *MenuView) AddItem(name string, value any) {
-	v.Owner.AddMOItem(MenuedOItem{Name: name, Value: value})
+	v.MenuList.AddMenuListItem(MenuListItem{Name: name, Value: value})
 	v.ensureSelected()
 }
 
 func (v *MenuView) RemoveItemByValue(value any) {
 	sval := fmt.Sprint(value)
-	for i, item := range v.Owner.fixedItems {
+	for i, item := range v.MenuList.fixedItems {
 		if !item.IsSeparator && fmt.Sprint(item.Value) == sval {
-			v.Owner.fixedItems = append(v.Owner.fixedItems[:i:i], v.Owner.fixedItems[i+1:]...)
+			v.MenuList.fixedItems = append(v.MenuList.fixedItems[:i:i], v.MenuList.fixedItems[i+1:]...)
 			break
 		}
 	}
-	v.Owner.UpdateTitleAndImage()
+	v.MenuList.UpdateTitleAndImage()
 	v.ensureSelected()
 }
 
 func (v *MenuView) ChangeNameForValue(name string, value any) {
 	if value != nil {
-		v.Owner.ChangeNameForValue(name, value)
+		v.MenuList.ChangeNameForValue(name, value)
 	}
 }
 
-// UpdateItems replaces the items. The current selection is kept if it is still there, and then value is selected, if not nil.
+// UpdateItems replaces the items. For a single select menu, the current selection is kept if it is still there, and then value
+// is selected, if not nil. Otherwise value can be a slice of values to select.
 func (v *MenuView) UpdateItems(items zdict.Items, value any, isAction bool) {
-	old := v.Owner.SelectedValue()
-	var mitems []MenuedOItem
+	if isAction || !v.isSingleSelect() {
+		v.MenuList.UpdateItems(items, value, isAction)
+		return
+	}
+	old := v.MenuList.SelectedValue()
+	var mitems []MenuListItem
 	for _, item := range items {
-		m := MenuedOItem{Name: item.Name, Value: item.Value}
+		m := MenuListItem{Name: item.Name, Value: item.Value}
 		if item.Name == MenuSeparatorID {
-			m = MenuedOItem{IsSeparator: true}
+			m = MenuListItem{IsSeparator: true}
 		} else if old != nil {
 			m.Selected = fmt.Sprint(item.Value) == fmt.Sprint(old)
 		}
 		mitems = append(mitems, m)
 	}
-	v.Owner.UpdateMenuedItems(mitems)
+	v.MenuList.UpdateMenuListItems(mitems)
 	if value != nil {
 		v.defaultValue = value
 	}
@@ -286,13 +304,13 @@ func (v *MenuView) SelectWithValue(value any) bool {
 	if value == nil {
 		return false
 	}
-	items := v.Owner.fixedItems
+	items := v.MenuList.fixedItems
 	for i, item := range items {
 		if !item.IsSeparator && fmt.Sprint(item.Value) == fmt.Sprint(value) {
 			for j := range items {
 				items[j].Selected = (j == i)
 			}
-			v.Owner.UpdateTitleAndImage()
+			v.MenuList.UpdateTitleAndImage()
 			if v.selectedHandler != nil {
 				v.CurrentSelectIsProgramatic = true
 				v.selectedHandler(false)
@@ -309,15 +327,15 @@ func (v *MenuView) SetSelectedHandler(handler func(edited bool)) {
 }
 
 func (v *MenuView) CurrentValue() any {
-	return v.Owner.SelectedValue()
+	return v.MenuList.SelectedValue()
 }
 
 func (v *MenuView) CurrentItem() *zdict.Item {
-	return v.Owner.SelectedItem()
+	return v.MenuList.SelectedItem()
 }
 
 func (v *MenuView) GetDump() string {
-	return fmt.Sprintf("%+v", v.Owner.fixedItems)
+	return fmt.Sprintf("%+v", v.MenuList.fixedItems)
 }
 
 func getRowString(format string, item zdict.Item) string {
@@ -334,8 +352,8 @@ func (v *MenuView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
 		return v.StackView.CalculatedSize(total)
 	}
 	var maxStr string
-	for _, item := range v.Owner.fixedItems {
-		rowStr := getRowString(v.Owner.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+	for _, item := range v.MenuList.fixedItems {
+		rowStr := getRowString(v.MenuList.RowFormat, zdict.Item{Name: item.Name, Value: item.Value})
 		if len(rowStr) > len(maxStr) {
 			maxStr = rowStr
 		}
@@ -347,7 +365,7 @@ func (v *MenuView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
 	w += 32 // text margins (8 + 20) from menuOwningButtonSetup, plus a little
 	s = zgeo.SizeD(w, menuViewHeight)
 	max = s
-	if v.maxWidth == 0 || len(v.Owner.fixedItems) == 0 {
+	if v.maxWidth == 0 || len(v.MenuList.fixedItems) == 0 {
 		max.W = 0
 	}
 	return s, max
@@ -378,8 +396,8 @@ func (v *MenuView) SetStoreKey(key string, def any) {
 // ensureSelected makes sure an item is selected if there are any: the stored value, else the default value, else the first item.
 // It is called whenever items change, since they might not be there yet when store key and default are set.
 func (v *MenuView) ensureSelected() {
-	items := v.Owner.fixedItems
-	if len(items) == 0 || v.Owner.SelectedItem() != nil {
+	items := v.MenuList.fixedItems
+	if len(items) == 0 || v.MenuList.SelectedItem() != nil {
 		return
 	}
 	if v.storeKey != "" {
@@ -394,11 +412,11 @@ func (v *MenuView) ensureSelected() {
 	for _, item := range items {
 		if !item.IsSeparator && !item.IsAction {
 			v.SelectWithValue(item.Value)
-			if v.Owner.SelectedItem() == nil { // value is nil, so can't be selected by it
+			if v.MenuList.SelectedItem() == nil { // value is nil, so can't be selected by it
 				for i := range items {
 					items[i].Selected = (items[i].Name == item.Name)
 				}
-				v.Owner.UpdateTitleAndImage()
+				v.MenuList.UpdateTitleAndImage()
 			}
 			return
 		}
