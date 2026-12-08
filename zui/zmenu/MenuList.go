@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"path"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ import (
 	"github.com/torlangballe/zed/zutil/zkeyvalue"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zslices"
+	"github.com/torlangballe/zed/zutil/zstr"
 	"github.com/torlangballe/zed/zutil/ztimer"
 	"github.com/torlangballe/zed/zutil/zwords"
 )
@@ -85,6 +87,7 @@ type MenuList struct {
 	currentList               *zgridlist.GridListView // the popup's list while it is open
 	needsSave                 bool
 	isRemoved                 bool
+	typing                    typeAheadState // for type-ahead in the popup, and in the closed menu, see typeAheadSelect
 }
 
 type MenuListItem struct {
@@ -177,10 +180,6 @@ func (ml *MenuList) Build(view zview.View) {
 			ml.isRemoved = true
 		})
 	}
-	spo, _ := view.(zview.SubPartOwner)
-	if spo != nil {
-		spo.SetSubPart(ml)
-	}
 	view.Native().SetSearchable(true)
 	ml.View = view
 	if view != nil {
@@ -194,34 +193,8 @@ func (ml *MenuList) Build(view zview.View) {
 	if ml.CreateItemsFunc != nil {
 		ml.fixedItems = ml.CreateItemsFunc()
 	}
-	items := ml.fixedItems
-	if !ml.needsSave && ml.StoreKey != "" {
-		dict, got := zkeyvalue.DefaultStore.GetDict(ml.StoreKey)
-		if got {
-			for i, item := range items {
-				str := fmt.Sprint(item.Value)
-				_, items[i].Selected = dict[str]
-			}
-		}
-	}
-	if ml.DefaultSelected != nil {
-		var selected bool
-		var def *MenuListItem
-		for i, item := range items {
-			if item.Selected {
-				selected = true
-				break
-			}
-			if reflect.DeepEqual(item.Value, ml.DefaultSelected) {
-				def = &items[i]
-			}
-		}
-		if !selected && def != nil {
-			selected = true
-			def.Selected = true
-		}
-	}
-	ml.UpdateMenuListItems(items)
+	ml.selectStoredOrDefault()
+	ml.UpdateTitleAndImage()
 	if view != nil {
 		view.Native().AddOnRemoveFunc(func() {
 			delete(menuListsMap, view)
@@ -231,6 +204,80 @@ func (ml *MenuList) Build(view zview.View) {
 	if ml.SelectedHandlerFunc != nil {
 		ml.SelectedHandlerFunc(false)
 	}
+}
+
+// SetStoreKey sets StoreKey, and DefaultSelected if def isn't nil, selects the stored values, or def if none are selected,
+// and calls SelectedHandlerFunc as not edited. Selections made in the popup are then stored with key.
+func (ml *MenuList) SetStoreKey(key string, def any) {
+	if zuiparts.IsGettingSearchItems() {
+		return
+	}
+	ml.StoreKey = key
+	if def != nil {
+		ml.DefaultSelected = def
+	}
+	ml.selectStoredOrDefault()
+	ml.UpdateTitleAndImage()
+	if ml.SelectedHandlerFunc != nil {
+		ml.SelectedHandlerFunc(false)
+	}
+}
+
+// selectStored selects the items whose values are stored with StoreKey, returning true if it did.
+// If not IsMultiple, it only does so if one of the items is stored, so a stale stored value doesn't clear the selection.
+func (ml *MenuList) selectStored() bool {
+	if ml.needsSave || ml.StoreKey == "" {
+		return false
+	}
+	dict, got := zkeyvalue.DefaultStore.GetDict(ml.StoreKey)
+	if !got {
+		return false
+	}
+	items := ml.fixedItems
+	isStored := func(item MenuListItem) bool {
+		_, got := dict[fmt.Sprint(item.Value)]
+		return got
+	}
+	if !ml.IsMultiple && !zslices.ContainsFunc(items, isStored) {
+		return false
+	}
+	for i, item := range items {
+		items[i].Selected = isStored(item)
+	}
+	return true
+}
+
+// selectStoredOrDefault selects the stored values, and then DefaultSelected if nothing is selected.
+func (ml *MenuList) selectStoredOrDefault() {
+	ml.selectStored()
+	if ml.DefaultSelected == nil || ml.SelectedItem() != nil {
+		return
+	}
+	sdef := fmt.Sprint(ml.DefaultSelected)
+	for i, item := range ml.fixedItems {
+		if !item.IsSeparator && fmt.Sprint(item.Value) == sdef {
+			ml.fixedItems[i].Selected = true
+			return
+		}
+	}
+}
+
+// StoredValue returns the value a single select MenuList stored with storeKey, converted to def's type,
+// or def if none is stored or it can't be converted.
+func StoredValue(storeKey string, def any) any {
+	dict, _ := zkeyvalue.DefaultStore.GetDict(storeKey)
+	if len(dict) == 0 || def == nil {
+		return def
+	}
+	var str string
+	for str = range dict {
+		break
+	}
+	ptr := reflect.New(reflect.TypeOf(def))
+	if zstr.SetStringToAny(ptr.Interface(), str) != nil {
+		return def
+	}
+	return ptr.Elem().Interface()
 }
 
 func MenuListForView(view zview.View) *MenuList {
@@ -663,7 +710,6 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	if len(ml.popupItems) < 20 {
 		list.ShowBar = false
 	}
-	var typing typeAheadState
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
 		if km.Key.IsReturnish() {
 			// GridListView has already put the hovered row in its selection and cleared the hover, without calling the handler
@@ -683,7 +729,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 				return true
 			}
 		}
-		return ml.typeAhead(list, km, down, &typing)
+		return ml.typeAhead(list, km, down)
 	}
 	list.HandleSelectionChangedFunc = func() {
 		if ml.IsStatic {
@@ -824,10 +870,11 @@ type typeAheadState struct {
 	last  time.Time
 }
 
-// find returns the index of the next name that starts with the characters typed, starting after current (-1 for none),
-// skipping those skip returns true for. handled is true if km was a character it consumed, even if nothing matched, and
-// index is -1 if nothing did. Typing the same character repeatedly cycles through the names starting with it.
-func (t *typeAheadState) find(names []string, skip func(i int) bool, current int, km zkeyboard.KeyMod, down bool) (index int, handled bool) {
+// find returns the index of the next item whose name, formatted with rowFormat, starts with the characters typed, starting after
+// current (-1 for none), skipping separators, disabled items and those skip returns true for. handled is true if km was a character
+// it consumed, even if nothing matched, and index is -1 if nothing did. Typing the same character repeatedly cycles through the
+// items starting with it.
+func (t *typeAheadState) find(items []MenuListItem, rowFormat string, skip func(i int) bool, current int, km zkeyboard.KeyMod, down bool) (index int, handled bool) {
 	r := rune(km.Key)
 	if !down || km.Modifier&^zkeyboard.ModifierShift != 0 || km.Key >= zkeyboard.KeyReturn || !unicode.IsPrint(r) || (r == ' ' && t.typed == "") {
 		return -1, false
@@ -848,13 +895,15 @@ func (t *typeAheadState) find(names []string, skip func(i int) bool, current int
 	if current >= 0 && (cycle || len(chars) == 1) {
 		start = current + 1
 	}
-	n := len(names)
+	n := len(items)
 	for k := 0; k < n; k++ {
 		i := (start + k) % n
-		if skip(i) {
+		item := items[i]
+		if item.IsSeparator || item.IsDisabled || skip(i) {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(names[i]), prefix) {
+		name := getRowString(rowFormat, zdict.Item{Name: item.Name, Value: item.Value})
+		if strings.HasPrefix(strings.ToLower(name), prefix) {
 			return i, true
 		}
 	}
@@ -862,24 +911,45 @@ func (t *typeAheadState) find(names []string, skip func(i int) bool, current int
 }
 
 // typeAhead moves the popup's hover row to the row found by typing km, and returns true if km was a character it handled.
-func (ml *MenuList) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMod, down bool, t *typeAheadState) bool {
-	names := make([]string, len(ml.popupItems))
-	for i, item := range ml.popupItems {
-		names[i] = item.Name
-	}
-	skip := func(i int) bool {
-		item := ml.popupItems[i]
-		return item.IsSeparator || item.IsDisabled || list.DisabledCells[strconv.Itoa(i)]
-	}
+func (ml *MenuList) typeAhead(list *zgridlist.GridListView, km zkeyboard.KeyMod, down bool) bool {
+	skip := func(i int) bool { return list.DisabledCells[strconv.Itoa(i)] }
 	cur, err := strconv.Atoi(list.CurrentHoverID)
 	if err != nil {
 		cur = -1
 	}
-	i, handled := t.find(names, skip, cur, km, down)
+	i, handled := ml.typing.find(ml.popupItems, "", skip, cur, km, down) // popupItems are already formatted with RowFormat
 	if i != -1 {
 		id := strconv.Itoa(i)
 		list.SetHoverID(id)
 		list.ScrollToCellAndLayout(id)
+	}
+	return handled
+}
+
+// isSingleSelect is true if ml has one value selected, set from fixed items.
+func (ml *MenuList) isSingleSelect() bool {
+	return !ml.IsMultiple && !ml.IsStatic && ml.CreateItemsFunc == nil && ml.EditFunc == nil
+}
+
+// typeAheadSelect selects the item found by typing km when a single select menu is closed and its view has focus, like a
+// native select does, calling SelectedHandlerFunc as edited and storing it. It returns true if km was a character it handled.
+func (ml *MenuList) typeAheadSelect(km zkeyboard.KeyMod, down bool) bool {
+	if !ml.isSingleSelect() { // others have several selected, or items made when needed
+		return false
+	}
+	items := ml.fixedItems
+	cur := slices.IndexFunc(items, func(item MenuListItem) bool { return item.Selected })
+	skip := func(i int) bool { return items[i].IsAction }
+	i, handled := ml.typing.find(items, ml.RowFormat, skip, cur, km, down)
+	if i != -1 && i != cur {
+		for j := range items {
+			items[j].Selected = (j == i)
+		}
+		ml.UpdateTitleAndImage()
+		if ml.SelectedHandlerFunc != nil {
+			ml.SelectedHandlerFunc(true)
+		}
+		ml.saveToStore()
 	}
 	return handled
 }

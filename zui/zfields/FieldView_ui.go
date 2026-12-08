@@ -1250,7 +1250,7 @@ func (v *FieldView) makeMenu(rval reflect.Value, f *Field, items zdict.Items) zv
 			menu.SetColor(zgeo.ColorFromString(f.Colors[0]))
 		}
 	}
-	menu.SetMaxWidth(f.MaxWidth)
+	menu.MaxWidth = f.MaxWidth
 	var view zview.View = menu
 	if ml.IsStatic {
 		ml.StaticSelectedHandlerFunc = func(id string) {
@@ -1265,7 +1265,7 @@ func (v *FieldView) makeMenu(rval reflect.Value, f *Field, items zdict.Items) zv
 			zslices.AddAtEnd(slicePtr, item.Value)
 		}
 	}
-	menu.SetSelectedHandler(func(edited bool) {
+	menu.MenuList.SelectedHandlerFunc = func(edited bool) {
 		switch {
 		case ml.IsStatic:
 			sel := ml.SelectedItem()
@@ -1290,7 +1290,7 @@ func (v *FieldView) makeMenu(rval reflect.Value, f *Field, items zdict.Items) zv
 		}
 		v.callTriggerHandler(ActionPack{Field: f, Action: action, RVal: rval, View: &view})
 		callActionHandlerFunc(ActionPack{FieldView: v, Field: f, Action: action, RVal: rval, View: &view})
-	})
+	}
 	if ml.IsMultiple {
 		ml.ClosedFunc = setSliceFromMenu
 	}
@@ -1828,6 +1828,7 @@ func (v *FieldView) createActionMenu(f *Field, sid string) zview.View {
 	// actions.DownsampleImages = true
 	menu := zmenu.NewMenuList()
 	menu.Build(actions) // do we need to do this?
+	actions.SubPart = menu
 	menu.CreateItemsFunc = func() []zmenu.MenuListItem {
 		return v.params.CreateActionMenuItemsFunc(sid)
 	}
@@ -2512,7 +2513,7 @@ func (v *FieldView) fieldToDataItem(f *Field, view zview.View) (value reflect.Va
 	if f.Enum != "" || f.LocalEnum != "" || f.HasFlag(FlagEmptyEnum) {
 		mv, _ := view.(*zmenu.MenuView)
 		if mv != nil {
-			iface := mv.CurrentValue()
+			iface := mv.MenuList.SelectedValue()
 			vo := reflect.ValueOf(iface)
 			// zlog.Info("fieldToDataItem1:", iface, f.Name, vo.IsValid(), iface == nil)
 			if iface == nil {

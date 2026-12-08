@@ -133,10 +133,6 @@ func (v *XImageView) SetStroke(width float64, c zgeo.Color, inset bool) {
 	v.NativeView.SetStroke(width, c, inset)
 }
 
-func (v *XImageView) SetSubPart(sp any) {
-	v.SubPart = sp
-}
-
 func (v *XImageView) GetSubPart() any {
 	return v.SubPart
 }

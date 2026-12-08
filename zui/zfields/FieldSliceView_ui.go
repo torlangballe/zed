@@ -152,7 +152,7 @@ func (v *FieldSliceView) build(addItems bool) {
 
 func (v *FieldSliceView) createMenu() {
 	v.menu = zmenu.NewView("menu", nil, nil)
-	v.menu.SetSelectedHandler(v.handleMenuSelected)
+	v.menu.MenuList.SelectedHandlerFunc = v.handleMenuSelected
 
 	v.indicatorFieldName = FindIndicatorOfSlice(v.data)
 	zlog.Assert(v.indicatorFieldName != "")
@@ -160,7 +160,7 @@ func (v *FieldSliceView) createMenu() {
 		zstr.AddToSet(&v.params.SkipFieldNames, v.indicatorFieldName)
 	}
 	v.updateMenu()
-	v.menu.SetSelectedHandler(v.handleMenuSelected)
+	v.menu.MenuList.SelectedHandlerFunc = v.handleMenuSelected
 }
 
 func (v *FieldSliceView) updateMenu() {
@@ -293,7 +293,7 @@ func (v *FieldSliceView) GetNthSubFieldView(n int, childName string) zview.View 
 }
 
 func (v *FieldSliceView) handleMenuSelected(edited bool) {
-	v.selectItem(v.menu.CurrentValue().(int))
+	v.selectItem(v.menu.MenuList.SelectedValue().(int))
 }
 
 func (v *FieldSliceView) selectItem(i int) {

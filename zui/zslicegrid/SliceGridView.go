@@ -222,6 +222,7 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 		actions := zimageview.XNew("action-menu", "images/zcore/"+name+".png", zgeo.SizeD(18, 18))
 		v.ActionMenu = zmenu.NewMenuList()
 		v.ActionMenu.Build(actions)
+		actions.SubPart = v.ActionMenu
 		v.ActionMenu.Name = "actions"
 		v.Bar.Add(actions, zgeo.CenterRight, zgeo.SizeNull)
 	}

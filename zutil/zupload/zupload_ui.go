@@ -80,10 +80,10 @@ func (v *UploadView) Init(view zview.View, storeName string, allowTypes []string
 		}
 	}
 	v.actionMenu = zmenu.NewView("allow", items, storeKey)
-	v.actionMenu.SetStoreKey(storeKey, Drop)
-	v.actionMenu.SetSelectedHandler(func(edited bool) {
+	v.actionMenu.MenuList.SetStoreKey(storeKey, Drop)
+	v.actionMenu.MenuList.SelectedHandlerFunc = func(edited bool) {
 		v.updateWidgets()
-	})
+	}
 	v.Add(v.actionMenu, zgeo.CenterLeft)
 
 	textKey := storeKeyPrefix + "Text"
@@ -151,7 +151,7 @@ func (v *UploadView) callFileReadyToSendHandler(up UploadPayload, data []byte) {
 }
 
 func (v *UploadView) actionCurrentValue() string {
-	utype, got := v.actionMenu.CurrentValue().(string)
+	utype, got := v.actionMenu.MenuList.SelectedValue().(string)
 	if !got {
 		return Drop
 	}

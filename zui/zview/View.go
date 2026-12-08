@@ -183,8 +183,9 @@ type ValueHandlers struct {
 	handlers map[string]func(edited bool)
 }
 
+// SubPartOwner is a view with a sub part, like a MenuList, that search and navigation also look in.
+// The sub part is set by whoever creates it, typically a field in the view.
 type SubPartOwner interface {
-	SetSubPart(any)
 	GetSubPart() any
 }
 

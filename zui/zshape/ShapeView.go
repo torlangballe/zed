@@ -302,10 +302,6 @@ func (v *ShapeView) SetColor(c zgeo.Color) {
 	// zlog.Info("SV.SetColor:", zlog.Pointer(v), v.Hierarchy(), c, v.Color(), zdebug.CallingStackString())
 }
 
-func (v *ShapeView) SetSubPart(sp any) {
-	v.SubPart = sp
-}
-
 func (v *ShapeView) GetSubPart() any {
 	return v.SubPart
 }

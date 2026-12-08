@@ -53,6 +53,7 @@ func NewActionsIcon() *zimageview.XImageView {
 		return items
 	}
 	actionMenu.Build(actions)
+	actions.SubPart = actionMenu
 	return actions
 }
 
