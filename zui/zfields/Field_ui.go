@@ -11,6 +11,7 @@ import (
 	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zgeo"
+	"github.com/torlangballe/zed/zutil/zstr"
 )
 
 // Widgeter is an interface to make a type create its own view when built with zfields package.
@@ -114,6 +115,7 @@ func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params F
 	if sft != nil {
 		transformations = sft.Transformations()
 	}
+	zstr.AddToSet(&params.UseInValues, "$fullrow")
 	ForEachField(structure, params, fields, func(each FieldInfo) bool {
 		if each.Field.HasFlag(FlagIsNotGUISearchable) {
 			return true
@@ -153,4 +155,3 @@ func AddSearchItemsForInfoWithValue(ctx context.Context, structure any, params F
 		return true
 	})
 }
-
