@@ -76,7 +76,7 @@ type FieldViewParameters struct {
 	EditWithoutCallbacks      bool // Set so not get edit/changed callbacks when editing. Example: Dialog box editing edits a copy, so no callbacks needed.
 	IsEditOnNewStruct         bool // IsEditOnNewStruct when an just-created struct is being edited. Menus can have a storage key-value to set last-used option then for example
 	CheckerOddItems           bool
-	triggerHandlers           map[trigger]func(ap ActionPack) bool // triggerHandlers is a map of functions to call if an action occurs in this FieldView. Somewhat replacing ActionHandler
+	triggerHandlers           map[trigger]func(ap ActionPack) bool  // triggerHandlers is a map of functions to call if an action occurs in this FieldView. Somewhat replacing ActionHandler
 	CreateActionMenuItemsFunc func(sid string) []zmenu.MenuListItem // If a field with FlagIsActions is found, this func is called to create the action items.
 }
 
@@ -576,6 +576,7 @@ func (v *FieldView) updateField(index int, rval reflect.Value, sf reflect.Struct
 				return false
 			}
 		} else if f.HasFlag(FlagEmptyEnum) {
+			zlog.Info("UpdateEnums:", f.FieldName)
 			enum, _ = GetEnumFromNameOrGetter(f, f.Enum, v.data, rval)
 		} else {
 			var err error
@@ -1023,21 +1024,21 @@ func FieldViewNew(id string, data any, params FieldViewParameters) *FieldView {
 	return v
 }
 
-// func (v *FieldView) ArrangeChildren() {
-// 	v.StackView.ArrangeChildren()
-// }
-
+// Rebuild removes v's views and builds them again in v itself, so the handlers they set up refer to v.
 func (v *FieldView) Rebuild() {
-	fview := FieldViewNew(v.ID, v.data, v.params)
-	fview.Build(true)
-	for _, c := range v.GetChildren(true) {
-		v.RemoveChild(c, true)
+	for _, c := range v.Cells {
+		if c.View == nil {
+			continue
+		}
+		if c.Collapsed { // collapsed views aren't in the DOM, so just call their remove funcs
+			c.View.Native().PerformAddRemoveFuncs(false)
+			continue
+		}
+		v.NativeView.RemoveChild(c.View, true)
 	}
-	for _, c := range fview.GetChildren(true) {
-		fview.NativeView.RemoveChild(c, true)
-		v.AddChild(c, nil)
-	}
-	v.Cells = fview.Cells // Use fview's cells that point to new views
+	v.Cells = nil
+	v.Fields = FieldViewNew(v.ID, v.data, v.params).Fields // get the fields again, like a new FieldView would
+	v.Build(true)
 	v.ArrangeChildren()
 }
 
@@ -2762,7 +2763,6 @@ func (v *FieldView) CreateStoreKeyForField(f *Field, name string) string {
 	}
 	return zstr.Concat("/", h, name)
 }
-
 
 // FindChildWithCrumbs finds the view of the field named by the first crumb in crumbPath, also when it is in a
 // $labelize. stack, as AddSearchItems uses field names as crumbs. If the next crumb is searchLabelCrumb, it
