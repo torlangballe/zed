@@ -882,7 +882,7 @@ func buildMapRow(parent, stackFV *FieldView, i int, key string, mval reflect.Val
 }
 
 func updateMap(fv *FieldView, stackFV *FieldView, f *Field) {
-	data := fv.parentsDataForMe()
+	data := fv.ParentsDataForMe()
 	finfo := zreflect.FieldForIndex(data, FlattenIfAnonymousOrZUITag, f.Index)
 	rval := finfo.ReflectValue
 	if rval.IsNil() {
@@ -2438,11 +2438,11 @@ func (v *FieldView) ToData(showError bool) (err error) {
 	return
 }
 
-func (v *FieldView) parentsDataForMe() any {
+func (v *FieldView) ParentsDataForMe() any {
 	if v.ParentFV == nil {
 		return v.data
 	}
-	data := v.ParentFV.parentsDataForMe()
+	data := v.ParentFV.ParentsDataForMe()
 	if data == nil {
 		return v.data
 	}
@@ -2488,7 +2488,7 @@ func (v *FieldView) fieldToDataItem(f *Field, view zview.View) (value reflect.Va
 	if f.IsStatic() {
 		return
 	}
-	data := v.parentsDataForMe()
+	data := v.ParentsDataForMe()
 	finfo := zreflect.FieldForIndex(data, FlattenIfAnonymousOrZUITag, f.Index)
 
 	if f.WidgetName != "" {
