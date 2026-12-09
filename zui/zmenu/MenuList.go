@@ -5,6 +5,7 @@ package zmenu
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"path"
 	"reflect"
@@ -822,14 +823,16 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	att.ModalDismissOnEscapeKey = true
 	stack.SetStroke(1, zgeo.ColorNewGray(0.5, 1), false)
 	pos := ml.PopPos
+	var scrollY float64
 	if ml.View != nil {
 		nv := ml.View.Native()
 		pos = nv.AbsoluteRect().Pos
-		att.PlaceOverView = ml.View                  // so it's presented in ml.View's window, not the focused one
-		if shown == nil && len(ml.popupItems) < 20 { // not scrolling, so row positions are known before layout
-			index, rowTop, rowH, found := ml.selectedRowTop(list)
+		att.PlaceOverView = ml.View // so it's presented in ml.View's window, not the focused one
+		if shown == nil {
+			index, top, offset, found := ml.placeSelectedRowOver(nv, list, stack)
 			if found { // put the selected row over the button. Alignment makes pos the popup's top-left corner
-				pos.Y -= rowTop - (nv.Rect().Size.H-rowH)/2
+				pos.Y = top
+				scrollY = offset
 				att.Alignment = zgeo.Right | zgeo.Bottom
 				list.CurrentHoverID = strconv.Itoa(index)
 			}
@@ -843,6 +846,10 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 				shown(nil)
 			}
 			return
+		}
+		if scrollY != 0 {
+			list.SetContentOffset(scrollY, false, nil)
+			list.LayoutCells(false)
 		}
 		ztimer.StartIn(0.1, func() {
 			list.Focus(true)
@@ -954,11 +961,42 @@ func (ml *MenuList) typeAheadSelect(km zkeyboard.KeyMod, down bool) bool {
 	return handled
 }
 
+// placeSelectedRowOver returns the y of the popup's top, and how far to scroll its list, so the selected row is centered
+// over nv, like a native select. The popup is kept inside nv's window, showing fewer rows with a scroll bar if needed.
+func (ml *MenuList) placeSelectedRowOver(nv *zview.NativeView, list *zgridlist.GridListView, stack *zcontainer.StackView) (index int, top, scrollY float64, found bool) {
+	const winMarg = 4
+	index, rowTop, rowH, found := ml.selectedRowTop(list)
+	win := zwindow.FromNativeView(nv)
+	if !found || win == nil {
+		return 0, 0, 0, false
+	}
+	r := nv.AbsoluteRect()
+	want := r.Pos.Y + (r.Size.H-rowH)/2 - rowTop   // the popup's top that puts the row over nv, if all rows are shown
+	total := win.ContentRect().ExpandedD(-10).Size // what zpresent calculates the popup's size with
+	maxY := win.ContentRect().Size.H - winMarg
+	list.ShowBar = false
+	full, _ := stack.CalculatedSize(total)
+	top = math.Max(want, winMarg)
+	bottom := math.Min(want+full.H, maxY)
+	if bottom-top < full.H { // it doesn't fit, so show as many rows as do, and scroll so the row is still over nv
+		list.ShowBar = true
+		for n := int((bottom-top)/rowH) + 1; n > 0; n-- {
+			list.MaxRowsForFullSize = n
+			s, _ := stack.CalculatedSize(total)
+			if s.H <= bottom-top {
+				break
+			}
+		}
+	}
+	return index, top, top - want, true
+}
+
 // selectedRowTop returns the index of the first selected item's row, its y from the top of the popup, and its height.
+// Like GridListView.ForEachCell, a row's height includes the list's CellSpacing.H, rounded up to whole pixels.
 func (ml *MenuList) selectedRowTop(list *zgridlist.GridListView) (index int, top, height float64, found bool) {
 	top = topMarg
 	for i, item := range ml.popupItems {
-		h := list.CellHeightFunc(strconv.Itoa(i))
+		h := math.Ceil(list.CellHeightFunc(strconv.Itoa(i)) + list.CellSpacing.H)
 		if item.Selected && !item.IsAction && !item.IsSeparator {
 			return i, top, h, true
 		}
