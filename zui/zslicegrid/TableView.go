@@ -248,7 +248,7 @@ func (v *TableView[S]) ReadyToShow(beforeWindow bool) {
 		fo := cell.(zfields.FieldViewOwner)
 		fv := fo.GetFieldView()
 		zlog.Assert(fv != nil)
-		fv.Update(v.StructForID(id), true, false)
+		fv.Update(v.StructForID(id), true, false, "")
 		// fv.ArrangeChildren()
 	}
 	if v.CreateActionMenuItemsFunc != nil {

@@ -280,7 +280,7 @@ func (v *FieldView) Build(update bool) {
 	v.BuildStack(v.ObjectName(), a, zgeo.SizeNull, true)
 	if update {
 		dontOverwriteEdited := false
-		v.Update(nil, dontOverwriteEdited, false)
+		v.Update(nil, dontOverwriteEdited, false, "")
 	}
 }
 
@@ -428,7 +428,7 @@ func (v *FieldView) updateShowEnableOnView(view zview.View, isShow bool, toField
 	}
 }
 
-func (v *FieldView) Update(data any, dontOverwriteEdited, forceUpdateOnFieldSlice bool) {
+func (v *FieldView) Update(data any, dontOverwriteEdited, forceUpdateOnFieldSlice bool, singleFieldName string) {
 	if data != nil { // must be after fv.IsEditedRecently, or we set new data without update slice pointers and maybe more????
 		v.data = data
 	}
@@ -440,6 +440,9 @@ func (v *FieldView) Update(data any, dontOverwriteEdited, forceUpdateOnFieldSlic
 	}
 	ForEachField(v.data, v.params.FieldParameters, v.Fields, func(each FieldInfo) bool {
 		if !recentEdit || each.Field.IsStatic() || each.StructField.Type.Kind() == reflect.Slice {
+			if singleFieldName != "" && singleFieldName != each.StructField.Name {
+				return true
+			}
 			v.updateField(each.FieldIndex, each.ReflectValue, each.StructField, dontOverwriteEdited, forceUpdateOnFieldSlice)
 		}
 		return true
@@ -576,7 +579,6 @@ func (v *FieldView) updateField(index int, rval reflect.Value, sf reflect.Struct
 				return false
 			}
 		} else if f.HasFlag(FlagEmptyEnum) {
-			zlog.Info("UpdateEnums:", f.FieldName)
 			enum, _ = GetEnumFromNameOrGetter(f, f.Enum, v.data, rval)
 		} else {
 			var err error
@@ -676,7 +678,7 @@ func (v *FieldView) updateField(index int, rval reflect.Value, sf reflect.Struct
 		if fv == nil {
 			break
 		}
-		fv.Update(rval.Addr().Interface(), dontOverwriteEdited, forceUpdateOnFieldSlice)
+		fv.Update(rval.Addr().Interface(), dontOverwriteEdited, forceUpdateOnFieldSlice, "")
 
 	case zreflect.KindBool:
 		if f.Flags&FlagIsImage != 0 && f.IsImageToggle() && rval.Kind() == reflect.Bool {
@@ -1081,7 +1083,6 @@ func callActionHandlerFunc(ap ActionPack) bool {
 				fv := viewToFieldView(parent.View)
 				if fv != nil {
 					if fv.IsSlice() {
-						zlog.Info("SetDataHash:", n.Hierarchy())
 						fv.dataHash = zreflect.HashAnyToInt64(reflect.ValueOf(fv.data).Elem().Interface(), "")
 					}
 					if !first {
@@ -1683,7 +1684,7 @@ func (v *FieldView) makeImage(rval reflect.Value, f *Field) zview.View {
 			on := val.Bool()
 			on = !on
 			val.SetBool(on)
-			v.Update(nil, false, false)
+			v.Update(nil, false, false, "")
 			ap := ActionPack{FieldView: v, Field: f, Action: EditedAction, RVal: val, View: &iv.View} // Set FieldView as used in callActionHandlerFunc
 			callActionHandlerFunc(ap)                                                                 // call action handler first, then triggers. This may be arbitrary, but affects order things are delt with that can have concequences, so mush be fixed once decided on order.
 			v.callTriggerHandler(ap)
