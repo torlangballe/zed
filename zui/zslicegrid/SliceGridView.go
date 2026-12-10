@@ -27,13 +27,11 @@ import (
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zmenu"
 	"github.com/torlangballe/zed/zui/zpresent"
-	"github.com/torlangballe/zed/zui/zshortcuts"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
-	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zbits"
 	"github.com/torlangballe/zed/zutil/zdebug"
 	"github.com/torlangballe/zed/zutil/zfloat"
@@ -121,7 +119,6 @@ const (
 	AddDocumentationIcon                        // Adds a icon to press to show doc/name.md file where name is in init
 	AddHeader                                   // Adds a Header to the top of table. Currenty used by TableView
 	AddBarInHeader                              // Sets the bar inside the Header, in right-most column. Sets  AddHeader and AddBar
-	AddShortHelperArea                          // Adds an view where what you could have pressed to invoke shortcuts is shown
 	RowsGUINotSearchable                        // Keeps rows out of gui search, which they are part of by default
 	AddNameAsSearchItem                         // If true, this table adds ObjectName() to currentPath for searching
 	AddDetachedBar                              // Adds a detached bar to be placed elsewhere. Sets AddBar.
@@ -231,11 +228,6 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 		doc := zwidgets.DocumentationIconViewNew(storeName, "")
 		doc.SetZIndex(200)
 		v.Bar.Add(doc, zgeo.CenterRight, zgeo.SizeD(zstyle.DefaultRowRightMargin, 0))
-	}
-	if options&AddShortHelperArea != 0 {
-		scStack := zcontainer.StackViewHor("shortcut-stack")
-		zshortcuts.RegisterShortCutHelperAreaForWindow(zwindow.GetMain(), scStack)
-		v.Bar.Add(scStack, zgeo.CenterRight, zgeo.SizeD(zstyle.DefaultRowRightMargin, 0))
 	}
 
 	v.Grid = zgridlist.NewView(storeName + "-GridListView")
@@ -1046,7 +1038,6 @@ var optionNameMap = map[OptionType]string{
 	AddHeader:            "head",
 	AllowView:            "view",
 	AllowCopyPaste:       "copypaste",
-	AddShortHelperArea:   "shorthelper",
 	RowsGUINotSearchable: "notsearchable",
 	AddNameAsSearchItem:  "namesearch",
 	AddDetachedBar:       "detachedbar",

@@ -88,7 +88,6 @@ func NewTable[S any](v *zslicegrid.TableView[S], s *[]S, options zslicegrid.Opti
 	}
 	var ss S
 	objType := zreflect.MakeTypeNameWithType(ss)
-	// options |= zslicegrid.AddShortHelperArea
 	v.Init(v, s, "ztable."+string(objType), options)
 	v.StoreChangedItemsFunc = func(items []S) {
 		CallUpdate(items, zusers.CurrentUser.UserID, where)
