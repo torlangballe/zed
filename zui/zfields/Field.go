@@ -89,7 +89,7 @@ const (
 )
 
 // The FlagType stores Field boolean options, based on the tag it is created from.
-type FlagType int64
+type FlagType uint64
 
 const (
 	FlagIsStatic           FlagType = 1 << iota // FlagIsStatic means this this field should not be editable
