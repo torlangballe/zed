@@ -113,6 +113,7 @@ var (
 	EnableLog               zlog.Enabler
 	enumEditHandlers        = map[string]func(item *zmenu.MenuListItem, action zmenu.EditAction){}
 	fieldToTextTransformers = map[string]func(val, structure any, label *zlabel.Label){}
+	tableCreators           = map[reflect.Type]func(slicePtr any, f *Field) zview.View{}
 )
 
 var DefaultFieldViewParameters = FieldViewParameters{
@@ -1838,6 +1839,24 @@ func (v *FieldView) createActionMenu(f *Field, sid string) zview.View {
 	return actions
 }
 
+// RegisterTableCreator registers a function that creates a table view for a slice of sliceType,
+// used for fields with the "table" tag. zslicegrid.RegisterTableType does this, as zfields can't import zslicegrid.
+func RegisterTableCreator(sliceType reflect.Type, create func(slicePtr any, f *Field) zview.View) {
+	tableCreators[sliceType] = create
+}
+
+func makeTableIfFlag(rval reflect.Value, f *Field) zview.View {
+	if rval.Kind() != reflect.Slice || !f.HasFlag(FlagIsTable) {
+		return nil
+	}
+	create := tableCreators[rval.Type()]
+	if create == nil {
+		zlog.Error("table tag on field but no table type registered:", f.FieldName, rval.Type())
+		return nil
+	}
+	return create(rval.Addr().Interface(), f)
+}
+
 func (v *FieldView) createSpecialView(rval reflect.Value, f *Field) (view zview.View, skip bool) {
 	if f.Transformer != "" {
 		return v.makeText(rval, f, false), false
@@ -2011,6 +2030,9 @@ func (v *FieldView) buildItem(f *Field, rval reflect.Value, index int, defaultAl
 	view, skip := v.createSpecialView(rval, f)
 	if skip {
 		return nil
+	}
+	if view == nil {
+		view = makeTableIfFlag(rval, f)
 	}
 	kind := zreflect.KindFromReflectKindAndType(rval.Kind(), rval.Type())
 	if view == nil {

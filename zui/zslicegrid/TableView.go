@@ -50,6 +50,14 @@ type TableRow[S any] struct {
 	zfields.FieldView
 }
 
+// RegisterTableType makes zfields create a TableView for []S fields with the "table" tag.
+// Options are from the tag's first | part, see OptionTypeFromString.
+func RegisterTableType[S any]() {
+	zfields.RegisterTableCreator(reflect.TypeOf([]S{}), func(slicePtr any, f *zfields.Field) zview.View {
+		return TableViewNew(slicePtr.(*[]S), f.FieldName, OptionTypeFromString(f.TableOptions))
+	})
+}
+
 func TableViewNew[S any](s *[]S, storeName string, options OptionType) *TableView[S] {
 	v := &TableView[S]{}
 	v.Init(v, s, storeName, options)
