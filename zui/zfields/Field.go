@@ -17,6 +17,7 @@ import (
 	"github.com/torlangballe/zed/zui"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zutil/zbits"
 	"github.com/torlangballe/zed/zutil/zbool"
 	"github.com/torlangballe/zed/zutil/zdebug"
 	"github.com/torlangballe/zed/zutil/zdict"
@@ -240,30 +241,29 @@ var EmptyField = Field{
 }
 
 var flagsNameMap = map[FlagType]string{
-	FlagHasSeconds:     "HasSeconds",
-	FlagHasMinutes:     "HasMinutes",
-	FlagHasHours:       "HasHours",
-	FlagHasDays:        "HasDays",
-	FlagHasMonths:      "HasMonths",
-	FlagHasYears:       "HasYears",
-	FlagIsImage:        "IsImage",
-	FlagIsFixed:        "IsFixed",
-	FlagIsStatic:       "IsStatic",
-	FlagHasHeaderImage: "HasHeaderImage",
-	FlagNoTitle:        "NoTitle",
-	FlagToClipboard:    "ToClipboard",
-	FlagFromClipboard:  "FromClipboard",
-	FlagIsPassword:     "IsPassword",
-	FlagIsDuration:     "IsDuration",
-	FlagIsOpaque:       "IsOpaque",
-	FlagIsActions:      "IsActions",
-	FlagFrameIsTitled:  "FrameIsTitled",
-	FlagIsGroup:        "IsGroup",
-	FlagHasFrame:       "HasFrame",
-	FlagSkipIndicator:  "SkipIndicator",
-	FlagLongPress:      "LongPress",
-	FlagIsButton:       "IsButton",
-	// FlagPress:                    "Press",
+	FlagHasSeconds:               "HasSeconds",
+	FlagHasMinutes:               "HasMinutes",
+	FlagHasHours:                 "HasHours",
+	FlagHasDays:                  "HasDays",
+	FlagHasMonths:                "HasMonths",
+	FlagHasYears:                 "HasYears",
+	FlagIsImage:                  "IsImage",
+	FlagIsFixed:                  "IsFixed",
+	FlagIsStatic:                 "IsStatic",
+	FlagHasHeaderImage:           "HasHeaderImage",
+	FlagNoTitle:                  "NoTitle",
+	FlagToClipboard:              "ToClipboard",
+	FlagFromClipboard:            "FromClipboard",
+	FlagIsPassword:               "IsPassword",
+	FlagIsDuration:               "IsDuration",
+	FlagIsOpaque:                 "IsOpaque",
+	FlagIsActions:                "IsActions",
+	FlagFrameIsTitled:            "FrameIsTitled",
+	FlagIsGroup:                  "IsGroup",
+	FlagHasFrame:                 "HasFrame",
+	FlagSkipIndicator:            "SkipIndicator",
+	FlagLongPress:                "LongPress",
+	FlagIsButton:                 "IsButton",
 	FlagDisableAutofill:          "DisableAutofill",
 	FlagIsTableSearchable:        "IsTableSearchable",
 	FlagIsNotGUISearchable:       "IsNotGUISearchable",
@@ -297,7 +297,7 @@ var (
 )
 
 func (f FlagType) String() string {
-	return flagsNameMap[f]
+	return zbits.BitsToStrings(f, flagsNameMap, "|")
 }
 
 func (f *Field) DebugName() string {

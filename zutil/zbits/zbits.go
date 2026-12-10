@@ -8,6 +8,11 @@ import (
 	"github.com/torlangballe/zed/zutil/zmap"
 )
 
+// Bits is any signed or unsigned integer type used as a bitmask.
+type Bits interface {
+	zint.Integer | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+}
+
 func CopyBit(to *int64, from int64, mask int64) {
 	ChangeBits(to, mask, from&mask != 0)
 }
@@ -36,7 +41,7 @@ func BoolFromBit(data byte, startFromEnd int) bool {
 	return (data & (1 << startFromEnd)) != 0
 }
 
-func StringsToBits[N zint.Integer](str string, m map[N]string, sep string) N {
+func StringsToBits[N Bits](str string, m map[N]string, sep string) N {
 	var out N
 	if sep == "" {
 		sep = "|"
@@ -47,7 +52,7 @@ func StringsToBits[N zint.Integer](str string, m map[N]string, sep string) N {
 	return out
 }
 
-func BitsToStrings[N zint.Integer](n N, m map[N]string, sep string) string {
+func BitsToStrings[N Bits](n N, m map[N]string, sep string) string {
 	var out string
 	if sep == "" {
 		sep = "|"
