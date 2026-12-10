@@ -54,7 +54,11 @@ type TableRow[S any] struct {
 // Options are from the tag's first | part, see OptionTypeFromString.
 func RegisterTableType[S any]() {
 	zfields.RegisterTableCreator(reflect.TypeOf([]S{}), func(slicePtr any, f *zfields.Field) zview.View {
-		return TableViewNew(slicePtr.(*[]S), f.FieldName, OptionTypeFromString(f.TableOptions))
+		t := TableViewNew(slicePtr.(*[]S), f.FieldName, OptionTypeFromString(f.TableOptions))
+		if f.Rows != 0 {
+			t.Grid.MaxRowsForFullSize = f.Rows
+		}
+		return t
 	})
 }
 

@@ -1048,7 +1048,7 @@ var optionNameMap = map[OptionType]string{
 	AllowEdit:            "edit",
 	AddBarInHeader:       "hbar",
 	AddDocumentationIcon: "doc",
-	AddHeader:            "head",
+	AddHeader:            "header",
 	AllowView:            "view",
 	AllowCopyPaste:       "copypaste",
 	RowsGUINotSearchable: "notsearchable",
