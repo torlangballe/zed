@@ -263,8 +263,8 @@ var flagsNameMap = map[FlagType]string{
 	FlagIsButton:       "IsButton",
 	// FlagPress:                    "Press",
 	FlagDisableAutofill:          "DisableAutofill",
-	FlagIsTableSearchable:        "FlagIsTableSearchable",
-	FlagIsNotGUISearchable:       "FlagIsNotGUISearchable",
+	FlagIsTableSearchable:        "IsTableSearchable",
+	FlagIsNotGUISearchable:       "IsNotGUISearchable",
 	FlagIsUseInValue:             "IsUseInValue",
 	FlagAllowEmptyAsZero:         "AllowEmptyAsZero",
 	FlagZeroIsBig:                "ZeroIsBig",
@@ -282,9 +282,9 @@ var flagsNameMap = map[FlagType]string{
 	FlagPastInvalid:              "PastInvalid",
 	FlagHasDefault:               "HasDefault",
 	FlagIsOpen:                   "IsOpen",
-	FlagIsOpener:                 "FlagIsOpener",
-	FlagDontLabelize:             "FlagDontLabelize",
-	FlagOmitZero:                 "FlagOmitZero",
+	FlagIsOpener:                 "IsOpener",
+	FlagDontLabelize:             "DontLabelize",
+	FlagOmitZero:                 "OmitZero",
 	FlagEmptyEnum:                "EmptyEnum",
 }
 
