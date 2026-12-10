@@ -148,6 +148,7 @@ const (
 	FlagOmitZero                 // Like for json, skip an item if it is zero, but only if static
 	FlagEmptyEnum                // Is set if enum tag with no value, if struct is an EnumGetter, that is used.
 	FlagDarkModeLighten          // If set, the image is lightened in dark mode, to make it more visible.
+	FlagIsTable                  // Set by the "table" tag. The first tag value is stored in Field.TableOptions.
 )
 
 const (
@@ -221,6 +222,7 @@ type Field struct {
 	WhenMods             zkeyboard.Modifier
 	Transformer          string               // A transformer that turns this field, if static, to a string, registed with RegisterFieldTransformer()
 	Presses              []zkeyboard.Modifier // One or more modifier masks that make this a button: button: none|shift-alt|alt|control-command|command|meta etc
+	TableOptions         string               // First | part of "table" tag value, e.g. "bar filter new". Convert with zslicegrid.OptionTypeFromString.
 }
 
 const (
@@ -286,6 +288,7 @@ var flagsNameMap = map[FlagType]string{
 	FlagDontLabelize:             "DontLabelize",
 	FlagOmitZero:                 "OmitZero",
 	FlagEmptyEnum:                "EmptyEnum",
+	FlagIsTable:                  "IsTable",
 }
 
 var (
@@ -743,6 +746,9 @@ func setFromSingleKeyVal(f *Field, rval reflect.Value, kv zstr.KeyValue, params 
 			}
 		}
 		f.Flags |= FlagIsGroup | FlagHasFrame
+	case "table":
+		f.Flags |= FlagIsTable
+		f.TableOptions = barParts[0]
 	case "frame":
 		// zlog.Info("Frame:", f.Name, f.FieldName)
 		f.Flags |= FlagHasFrame
