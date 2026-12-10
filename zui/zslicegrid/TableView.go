@@ -50,7 +50,7 @@ type TableRow[S any] struct {
 	zfields.FieldView
 }
 
-func TableViewNew[S zstr.StrIDer](s *[]S, storeName string, options OptionType) *TableView[S] {
+func TableViewNew[S any](s *[]S, storeName string, options OptionType) *TableView[S] {
 	v := &TableView[S]{}
 	v.Init(v, s, storeName, options)
 	return v

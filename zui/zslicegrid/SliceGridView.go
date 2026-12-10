@@ -137,6 +137,9 @@ func NewView[S any](slice *[]S, storeName string, options OptionType) (sv *Slice
 // Init sets up an allocated SliceGridView with a slice, storeName for hierarchy state, and options for setup
 func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, options OptionType) {
 	zlog.Assert(slice != nil)
+	var item S
+	_, hasID := getIDForItem(&item)
+	zlog.Assert(hasID, "SliceGridView item type has no GetStrID(), zobj:\"id\", zui:\"id\" or ID field:", reflect.TypeOf(item))
 	v.StackView.Init(view, true, "slice-grid-view")
 	v.SetObjectName(storeName)
 	v.SetSpacing(0)
@@ -422,20 +425,30 @@ func (v *SliceGridView[S]) Init(view zview.View, slice *[]S, storeName string, o
 }
 
 func GetIDForItem[S any](item *S) string {
+	sid, _ := getIDForItem(item)
+	zlog.Assert(sid != "", *item)
+	return sid
+}
+
+// getIDForItem returns item's id, and hasID if S has a way to get an id (GetStrID(), zobj:"id"/zui:"id" or ID field), even if it is empty.
+func getIDForItem[S any](item *S) (sid string, hasID bool) {
 	var a any
 	a = item
 	g, _ := a.(zstr.StrIDer)
 	if g != nil {
-		return g.GetStrID()
+		return g.GetStrID(), true
 	}
 	// zlog.Fatal("Not a StrIDer!!!", reflect.TypeOf(a))
 
-	var sid string
 	zreflect.ForEachField(item, zreflect.FlattenIfAnonymous, func(each zreflect.FieldInfo) bool {
-		tagKV, skip := each.TagKeyValuesForKey("zobj")
-		if !skip {
+		for _, tagName := range []string{"zobj", "zui"} {
+			tagKV, skip := each.TagKeyValuesForKey(tagName)
+			if skip {
+				continue
+			}
 			_, fi := zstr.KeyValuesFindForKey(tagKV, "id")
 			if fi != -1 {
+				hasID = true
 				if each.ReflectValue.Kind() == reflect.String {
 					sid = each.ReflectValue.String()
 				} else {
@@ -445,6 +458,7 @@ func GetIDForItem[S any](item *S) string {
 			}
 		}
 		if sid == "" && each.StructField.Name == "ID" {
+			hasID = true
 			if each.StructField.Type.Kind() == reflect.String {
 				sid = reflect.ValueOf(item).Elem().Field(each.FieldIndex).String()
 				return false
@@ -454,8 +468,7 @@ func GetIDForItem[S any](item *S) string {
 		}
 		return true
 	})
-	zlog.Assert(sid != "", *item)
-	return sid
+	return sid, hasID
 }
 
 func (v *SliceGridView[S]) handleLayoutButton(value string) {
