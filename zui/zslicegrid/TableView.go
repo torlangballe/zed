@@ -57,6 +57,7 @@ func RegisterTableType[S any]() {
 		t := TableViewNew(slicePtr.(*[]S), f.FieldName, OptionTypeFromString(f.TableOptions))
 		if f.Rows != 0 {
 			t.Grid.MaxRowsForFullSize = f.Rows
+			t.Grid.MakeFullSize = true // so it is as tall as its rows, up to f.Rows, not its min size
 		}
 		return t
 	})
