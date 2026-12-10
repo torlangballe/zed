@@ -1845,10 +1845,7 @@ func RegisterTableCreator(sliceType reflect.Type, create func(slicePtr any, f *F
 	tableCreators[sliceType] = create
 }
 
-func makeTableIfFlag(rval reflect.Value, f *Field) zview.View {
-	if rval.Kind() != reflect.Slice || !f.HasFlag(FlagIsTable) {
-		return nil
-	}
+func makeTable(rval reflect.Value, f *Field) zview.View {
 	create := tableCreators[rval.Type()]
 	if create == nil {
 		zlog.Error("table tag on field but no table type registered:", f.FieldName, rval.Type())
@@ -2031,9 +2028,6 @@ func (v *FieldView) buildItem(f *Field, rval reflect.Value, index int, defaultAl
 	if skip {
 		return nil
 	}
-	if view == nil {
-		view = makeTableIfFlag(rval, f)
-	}
 	kind := zreflect.KindFromReflectKindAndType(rval.Kind(), rval.Type())
 	if view == nil {
 		switch kind {
@@ -2091,6 +2085,12 @@ func (v *FieldView) buildItem(f *Field, rval reflect.Value, index int, defaultAl
 			view = v.BuildMapList(rval, f, "")
 
 		case zreflect.KindSlice:
+			if f.HasFlag(FlagIsTable) {
+				view = makeTable(rval, f)
+				if view != nil {
+					break
+				}
+			}
 			if !f.HasFlag(FlagIsGroup) || v.IsRows() {
 				if f.StringSep != "" {
 					noUpdate := true
