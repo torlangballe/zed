@@ -75,11 +75,11 @@ type VerticeFlag struct {
 }
 
 func (a Alignment) String() string {
-	return zbits.BitsToStrings(a, nameMap)
+	return zbits.BitsToStrings(a, nameMap, "|")
 }
 
 func AlignmentFromString(str string) Alignment {
-	return zbits.StringsToBits(str, nameMap)
+	return zbits.StringsToBits(str, nameMap, "|")
 }
 
 func (a Alignment) Vector() Pos {

@@ -36,16 +36,22 @@ func BoolFromBit(data byte, startFromEnd int) bool {
 	return (data & (1 << startFromEnd)) != 0
 }
 
-func StringsToBits[N zint.Integer](str string, m map[N]string) N {
+func StringsToBits[N zint.Integer](str string, m map[N]string, sep string) N {
 	var out N
-	for _, s := range strings.Split(str, "|") {
+	if sep == "" {
+		sep = "|"
+	}
+	for _, s := range strings.Split(str, sep) {
 		out |= zmap.KeyForValue(m, s)
 	}
 	return out
 }
 
-func BitsToStrings[N zint.Integer](n N, m map[N]string) string {
+func BitsToStrings[N zint.Integer](n N, m map[N]string, sep string) string {
 	var out string
+	if sep == "" {
+		sep = "|"
+	}
 	for bit, str := range m {
 		if bit == 0 {
 			continue
@@ -57,7 +63,7 @@ func BitsToStrings[N zint.Integer](n N, m map[N]string) string {
 		}
 		if n&bit == bit {
 			if out != "" {
-				out += "|"
+				out += sep
 			}
 			out += str
 		}

@@ -1045,11 +1045,11 @@ var optionNameMap = map[OptionType]string{
 }
 
 func (o OptionType) String() string {
-	return zbits.BitsToStrings(o, optionNameMap)
+	return zbits.BitsToStrings(o, optionNameMap, " ")
 }
 
 func OptionTypeFromString(str string) OptionType {
-	return zbits.StringsToBits(str, optionNameMap)
+	return zbits.StringsToBits(str, optionNameMap, " ")
 }
 
 func (v *SliceGridView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
