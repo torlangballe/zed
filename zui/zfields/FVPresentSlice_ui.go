@@ -306,7 +306,6 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 					}
 					return true
 				}
-				//				if !(origFieldReflectValue.IsZero() && each.ReflectValue.IsZero()) || sliceLength == 1 || isCheck {
 				if (!each.ReflectValue.IsZero() || wasAllNotZero[each.StructField.Name]) || sliceLength == 1 || isCheck {
 					for i := 0; i < sliceLength; i++ {
 						itemRVal := sliceVal.Index(i)
