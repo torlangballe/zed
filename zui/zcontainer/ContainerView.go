@@ -336,7 +336,7 @@ func (v *ContainerView) ArrangeChild(c Cell, r zgeo.Rect) zgeo.Rect {
 			r = rv.View.Rect()
 		}
 	}
-	var rv = r.AlignPro(s, c.Alignment, c.Margin, c.MaxSize, zgeo.SizeNull)
+	var rv = r.AlignPro(s, c.Alignment, c.Margin, c.MaxSize, c.MinSize)
 	// if c.View != nil && c.View.ObjectName() == "left-pole" {
 	// 	zlog.Info("ALIGN:", r, s, c.Alignment, c.Margin, "->", rv)
 	// }

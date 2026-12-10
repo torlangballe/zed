@@ -91,6 +91,7 @@ func (v *StackView) calculateGridSize(total zgeo.Size) zgeo.Size {
 		}
 		if vc.NotInGrid {
 			notS, _ := vc.View.CalculatedSize(total)
+			notS.Maximize(vc.MinSize)
 			zfloat.Maximize(&s.W, notS.W)
 		}
 		s.H += vc.Margin.Size.H
