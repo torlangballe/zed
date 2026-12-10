@@ -34,6 +34,7 @@ import (
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zui/zwidgets"
 	"github.com/torlangballe/zed/zui/zwindow"
+	"github.com/torlangballe/zed/zutil/zbits"
 	"github.com/torlangballe/zed/zutil/zdebug"
 	"github.com/torlangballe/zed/zutil/zfloat"
 	"github.com/torlangballe/zed/zutil/zgeo"
@@ -1031,42 +1032,33 @@ func (v *SliceGridView[S]) copyItemsToClipboard(ids []string) {
 	zaudio.Play("audio/zcore/scissors.mp3")
 }
 
+var optionNameMap = map[OptionType]string{
+	AddBar:               "bar",
+	AddFilter:            "filter",
+	AddMenu:              "menu",
+	AddChangeLayout:      "chlayout",
+	AllowNew:             "new",
+	AllowDuplicate:       "dup",
+	AllowDelete:          "del",
+	AllowEdit:            "edit",
+	AddBarInHeader:       "hbar",
+	AddDocumentationIcon: "doc",
+	AddHeader:            "head",
+	AllowView:            "view",
+	AllowCopyPaste:       "copypaste",
+	AddShortHelperArea:   "shorthelper",
+	RowsGUINotSearchable: "notsearchable",
+	AddNameAsSearchItem:  "namesearch",
+	AddDetachedBar:       "detachedbar",
+	ShowCountLabelInBar:  "countlabel",
+}
+
 func (o OptionType) String() string {
-	str := ""
-	if o&AddBar != 0 {
-		str += "bar "
-	}
-	if o&AddFilter != 0 {
-		str += "search "
-	}
-	if o&AddMenu != 0 {
-		str += "menu "
-	}
-	if o&AddChangeLayout != 0 {
-		str += "chlayout "
-	}
-	if o&AllowNew != 0 {
-		str += "new "
-	}
-	if o&AllowDuplicate != 0 {
-		str += "dup "
-	}
-	if o&AllowDelete != 0 {
-		str += "del "
-	}
-	if o&AllowEdit != 0 {
-		str += "edit "
-	}
-	if o&AddBarInHeader != 0 {
-		str += "hbar "
-	}
-	if o&AddDocumentationIcon != 0 {
-		str += "doc "
-	}
-	if o&AddHeader != 0 {
-		str += "head "
-	}
-	return strings.TrimRight(str, " ")
+	return zbits.BitsToStrings(o, optionNameMap)
+}
+
+func OptionTypeFromString(str string) OptionType {
+	return zbits.StringsToBits(str, optionNameMap)
 }
 
 func (v *SliceGridView[S]) AddSearchItems(ctx context.Context, parent *zuiparts.SearchItem, searchText string, recursive bool) {
