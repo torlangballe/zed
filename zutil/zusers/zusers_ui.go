@@ -285,7 +285,7 @@ func showDialogForTextEdit(isPassword, isEmail bool, name, oldValue, title strin
 	_, s1, _, _ := zguiutil.Labelize(textField, name, "", columnWith, zgeo.CenterLeft, "")
 	v1.Add(s1, zgeo.TopLeft|zgeo.HorExpand)
 
-	zalert.PopupOKCanceledView(v1, nil, title, 0, nil, func(ok bool) bool {
+	zalert.PopupOKCanceledView(v1, nil, title, "", 0, nil, func(ok bool) bool {
 		if ok {
 			got(textField.Text())
 		}

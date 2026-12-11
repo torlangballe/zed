@@ -267,7 +267,7 @@ func NewRemoteFileListerView(urlPrefix, urlStub string, opts DirOptions, rpcCall
 }
 
 func (v *FileListerView) Present(title string, got func(pickedPaths []string)) {
-	zalert.PopupOKCanceledView(v, nil, title, 0, nil, func(ok bool) bool {
+	zalert.PopupOKCanceledView(v, nil, title, "", 0, nil, func(ok bool) bool {
 		if ok {
 			got(v.DirOptions.PickedPaths)
 		}

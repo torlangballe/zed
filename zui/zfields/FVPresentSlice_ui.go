@@ -213,9 +213,8 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 		if zstyle.Dark {
 			root.SetStroke(1, zgeo.ColorDarkGray, false)
 		}
-		if title != "" {
-			bar, _ := zpresent.MakeBar(title, zgeo.HorCenter)
-			root.Add(bar, zgeo.TopCenter|zgeo.HorExpand)
+		if title != "" || att.DocumentationIconPath != "" {
+			root.Add(zpresent.MakeTitleBar(title, att.DocumentationIconPath), zgeo.TopCenter|zgeo.HorExpand)
 		}
 		root.Add(fview, zgeo.TopCenter|zgeo.Expand)
 		align := zgeo.TopLeft
@@ -230,114 +229,121 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 		barViews = append(barViews, wildCards)
 	}
 	// zlog.Info("EDIT Struct:", zlog.Full(originalStruct))
-	okCanceled := func(ok bool) (close bool) {
-		var doClose = new(zbool.BoolInd)
-		if ok {
-			err := fview.ToData(true)
-			if err != nil {
-				return false
+	zalert.PopupOKCanceledView(fview, att.PlaceOverView, title, att.DocumentationIconPath, att.CustomFlags, barViews, func(ok bool) (close bool) { // over the window if PlaceOverView is nil
+		return structSliceEditOKCanceled(ok, fview, params, sliceVal, wasAllNotZero, done)
+	})
+}
+
+// structSliceEditOKCanceled is called when OK or Cancel is pressed in the editor fview made by EditOrViewStructAnySlice.
+// On OK, it checks required fields, and sets the edited fields in each item of sliceVal, replacing wildcards if several.
+// It returns false to keep the editor open, otherwise what done returns.
+func structSliceEditOKCanceled(ok bool, fview *FieldView, params FieldViewParameters, sliceVal reflect.Value, wasAllNotZero map[string]bool, done func(ok bool) (close bool)) (close bool) {
+	sliceLength := sliceVal.Len()
+	var doClose = new(zbool.BoolInd)
+	if ok {
+		err := fview.ToData(true)
+		if err != nil {
+			return false
+		}
+		hasRequiredGroups := map[string][]string{}
+		ForEachField(fview.Data(), params.FieldParameters, nil, func(each FieldInfo) bool {
+			// zlog.Info("origFieldReflectValue1:", each.Field.Name, each.ReflectValue.Interface(), each.Field.Flags, each.Field.IsStatic(), FlagIsButton, FlagIsStatic)
+			if each.StructField.Tag.Get("zui") == "-" {
+				zlog.Info("SHOULD THIS HAPPEN?")
+				return true // skip to next
 			}
-			hasRequiredGroups := map[string][]string{}
-			ForEachField(editStruct, params.FieldParameters, nil, func(each FieldInfo) bool {
-				// zlog.Info("origFieldReflectValue1:", each.Field.Name, each.ReflectValue.Interface(), each.Field.Flags, each.Field.IsStatic(), FlagIsButton, FlagIsStatic)
-				if each.StructField.Tag.Get("zui") == "-" {
-					zlog.Info("SHOULD THIS HAPPEN?")
-					return true // skip to next
-				}
-				if !params.MultiSliceEditInProgress && each.Field.Required != "" {
-					zero := each.ReflectValue.IsZero()
-					if each.Field.Required == RequiredSingleValue {
-						if zero {
-							zalert.Show("Field '" + each.Field.TitleOrName() + "' can't be empty")
-							doClose.FromBool(false)
-							return false
+			if !params.MultiSliceEditInProgress && each.Field.Required != "" {
+				zero := each.ReflectValue.IsZero()
+				if each.Field.Required == RequiredSingleValue {
+					if zero {
+						zalert.Show("Field '" + each.Field.TitleOrName() + "' can't be empty")
+						doClose.FromBool(false)
+						return false
+					}
+				} else {
+					if zero {
+						g, has := hasRequiredGroups[each.Field.Required]
+						// zlog.Info("Has:", has, g, each.Field.Required, each.StructField.Name)
+						if !has || len(g) > 0 {
+							hasRequiredGroups[each.Field.Required] = append(hasRequiredGroups[each.Field.Required], each.Field.TitleOrName())
 						}
 					} else {
-						if zero {
-							g, has := hasRequiredGroups[each.Field.Required]
-							// zlog.Info("Has:", has, g, each.Field.Required, each.StructField.Name)
-							if !has || len(g) > 0 {
-								hasRequiredGroups[each.Field.Required] = append(hasRequiredGroups[each.Field.Required], each.Field.TitleOrName())
-							}
-						} else {
-							hasRequiredGroups[each.Field.Required] = []string{}
-						}
+						hasRequiredGroups[each.Field.Required] = []string{}
 					}
-
 				}
-				bid := each.StructField.Name
-				view, _, _ := fview.FindNamedViewOrInLabelized(bid, each.Field)
-				check, _ := view.(*zcheckbox.CheckBox)
-				isCheck := (check != nil)
-				if isCheck && check.Value().IsUnknown() {
+
+			}
+			bid := each.StructField.Name
+			view, _, _ := fview.FindNamedViewOrInLabelized(bid, each.Field)
+			check, _ := view.(*zcheckbox.CheckBox)
+			isCheck := (check != nil)
+			if isCheck && check.Value().IsUnknown() {
+				return true // skip to next
+			}
+			f := findFieldWithIndex(&fview.Fields, each.FieldIndex)
+			if f.IsStatic() {
+				return true // means continue
+			}
+			//! finfo, _ := zreflect.FieldForName(originalStruct, FlattenIfAnonymousOrZUITag, each.StructField.Name)
+			//! origFieldReflectValue := finfo.ReflectValue
+			// zlog.Info("origFieldReflectValue:", each.Field.Name, origFieldReflectValue.Interface())
+			if params.MultiSliceEditInProgress && each.ReflectValue.Kind() == reflect.Slice {
+				if f.Enum == "" && f.StringSep == "" { // todo: let it through if its a UISetStringer
+					// zlog.Info("Skip non-enum slice in multi-edit:", each.StructField.Name)
 					return true // skip to next
 				}
-				f := findFieldWithIndex(&fview.Fields, each.FieldIndex)
-				if f.IsStatic() {
-					return true // means continue
-				}
-				//! finfo, _ := zreflect.FieldForName(originalStruct, FlattenIfAnonymousOrZUITag, each.StructField.Name)
-				//! origFieldReflectValue := finfo.ReflectValue
-				// zlog.Info("origFieldReflectValue:", each.Field.Name, origFieldReflectValue.Interface())
-				if params.MultiSliceEditInProgress && each.ReflectValue.Kind() == reflect.Slice {
-					if f.Enum == "" && f.StringSep == "" { // todo: let it through if its a UISetStringer
-						// zlog.Info("Skip non-enum slice in multi-edit:", each.StructField.Name)
-						return true // skip to next
-					}
-				}
-				var wildTransformer *zstr.WildCardTransformer
-				var wildFrom, wildTo string
-				if sliceLength > 1 && each.ReflectValue.Kind() == reflect.String { // !origFieldReflectValue.IsZero() &&
-					if zstr.SplitN(each.ReflectValue.String(), "->", &wildFrom, &wildTo) && strings.Contains(wildFrom, "*") && strings.Contains(wildTo, "*") {
-						tv, _ := view.(*ztext.TextView)
-						if tv != nil {
-							wildTransformer, err = zstr.NewWildCardTransformer(wildFrom, wildTo)
-							if err != nil {
-								zalert.ShowError(err)
-							}
-						}
-					}
-				}
-				if wildTransformer != nil {
-					for i := 0; i < sliceLength; i++ {
-						finfo := zreflect.FieldForIndex(sliceVal.Index(i).Addr().Interface(), FlattenIfAnonymousOrZUITag, each.FieldIndex) // (fieldRefVal reflect.Value, sf reflect.StructField) {
-						sliceField := finfo.ReflectValue
-						replaced, err := wildTransformer.Transform(sliceField.String())
+			}
+			var wildTransformer *zstr.WildCardTransformer
+			var wildFrom, wildTo string
+			if sliceLength > 1 && each.ReflectValue.Kind() == reflect.String { // !origFieldReflectValue.IsZero() &&
+				if zstr.SplitN(each.ReflectValue.String(), "->", &wildFrom, &wildTo) && strings.Contains(wildFrom, "*") && strings.Contains(wildTo, "*") {
+					tv, _ := view.(*ztext.TextView)
+					if tv != nil {
+						wildTransformer, err = zstr.NewWildCardTransformer(wildFrom, wildTo)
 						if err != nil {
-							zlog.Error("transform", err)
-						} else {
-							sliceField.SetString(replaced)
+							zalert.ShowError(err)
 						}
 					}
-					return true
 				}
-				if (!each.ReflectValue.IsZero() || wasAllNotZero[each.StructField.Name]) || sliceLength == 1 || isCheck {
-					for i := 0; i < sliceLength; i++ {
-						itemRVal := sliceVal.Index(i)
-						if itemRVal.Kind() != reflect.Pointer {
-							itemRVal = itemRVal.Addr()
-						}
-						finfo := zreflect.FieldForIndex(itemRVal.Interface(), FlattenIfAnonymousOrZUITag, each.FieldIndex) // (fieldRefVal reflect.Value, sf reflect.StructField) {
-						sliceField := finfo.ReflectValue
-						sliceField.Set(each.ReflectValue)
+			}
+			if wildTransformer != nil {
+				for i := 0; i < sliceLength; i++ {
+					finfo := zreflect.FieldForIndex(sliceVal.Index(i).Addr().Interface(), FlattenIfAnonymousOrZUITag, each.FieldIndex) // (fieldRefVal reflect.Value, sf reflect.StructField) {
+					sliceField := finfo.ReflectValue
+					replaced, err := wildTransformer.Transform(sliceField.String())
+					if err != nil {
+						zlog.Error("transform", err)
+					} else {
+						sliceField.SetString(replaced)
 					}
 				}
 				return true
-			})
-			for _, fields := range hasRequiredGroups {
-				if len(fields) > 0 {
-					doClose.FromBool(false)
-					zalert.Show("All of fields:", strings.Join(fields, "/"), "can't be empty")
-					break
+			}
+			if (!each.ReflectValue.IsZero() || wasAllNotZero[each.StructField.Name]) || sliceLength == 1 || isCheck {
+				for i := 0; i < sliceLength; i++ {
+					itemRVal := sliceVal.Index(i)
+					if itemRVal.Kind() != reflect.Pointer {
+						itemRVal = itemRVal.Addr()
+					}
+					finfo := zreflect.FieldForIndex(itemRVal.Interface(), FlattenIfAnonymousOrZUITag, each.FieldIndex) // (fieldRefVal reflect.Value, sf reflect.StructField) {
+					sliceField := finfo.ReflectValue
+					sliceField.Set(each.ReflectValue)
 				}
 			}
+			return true
+		})
+		for _, fields := range hasRequiredGroups {
+			if len(fields) > 0 {
+				doClose.FromBool(false)
+				zalert.Show("All of fields:", strings.Join(fields, "/"), "can't be empty")
+				break
+			}
 		}
-		if ok && !doClose.IsUnknown() {
-			return doClose.IsTrue()
-		}
-		return done(ok)
 	}
-	zalert.PopupOKCanceledView(fview, att.PlaceOverView, title, att.CustomFlags, barViews, okCanceled) // over the window if PlaceOverView is nil
+	if ok && !doClose.IsUnknown() {
+		return doClose.IsTrue()
+	}
+	return done(ok)
 }
 
 func EditStructSlice[S any](structSlicePtr *[]S, params FieldViewParameters, title string, att zpresent.Attributes, done func(ok bool) (close bool)) {

@@ -253,13 +253,14 @@ func addButton(bar *zcontainer.StackView, title string, isOKButton bool, done fu
 
 const DisableOKCancelKeyDefaults = 1 // a flag for PopupOKCanceledView to not press OK on Return
 
-// PopupOKCanceledView pops up view with a Cancel and OK button below, and a title bar if title isn't empty, with
+// PopupOKCanceledView pops up view with a Cancel and OK button below, and a title bar if title or docPath (for a
+// documentation icon in it) isn't empty, with
 // zcontainer.PopupOver. It is placed at over's top-left, or centered over the current window's top view if over is nil.
 // It is modal: the rest of the page is dimmed and can't be used while it's open. Its first focusable view is focused.
 // done is called when a button is pressed, and it closes if done returns true. Return presses OK, unless in a
 // multi-line text view or flags has DisableOKCancelKeyDefaults. Escape closes it as a Cancel, calling done(false)
 // without the option to stay open.
-func PopupOKCanceledView(view, over zview.View, title string, flags int64, barViews []zview.View, done func(ok bool) (close bool)) {
+func PopupOKCanceledView(view, over zview.View, title, docPath string, flags int64, barViews []zview.View, done func(ok bool) (close bool)) {
 	root := zcontainer.StackViewVert("alert#type:dialog") // a <dialog> is shown modally, see zview.NativeView.SetAsTopLayer
 	root.SetSpacing(0)
 	root.SetBGColor(zstyle.DefaultBGColor())
@@ -267,9 +268,8 @@ func PopupOKCanceledView(view, over zview.View, title string, flags int64, barVi
 	if zstyle.Dark {
 		root.SetStroke(1, zgeo.ColorDarkGray, false)
 	}
-	if title != "" {
-		titleBar, _ := zpresent.MakeBar(title, zgeo.HorCenter)
-		root.Add(titleBar, zgeo.TopCenter|zgeo.HorExpand)
+	if title != "" || docPath != "" {
+		root.Add(zpresent.MakeTitleBar(title, docPath), zgeo.TopCenter|zgeo.HorExpand)
 	}
 	stack := zcontainer.StackViewVert("alert")
 	stack.SetMargin(zgeo.RectFromXY2(borderMargin, borderMargin, -borderMargin, -borderMargin))

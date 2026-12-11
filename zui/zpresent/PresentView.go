@@ -556,6 +556,16 @@ func PresentTitledView(view zview.View, stitle string, att Attributes, barViews 
 	PresentView(stack, att)
 }
 
+// MakeTitleBar makes a bar with a centered title, and a documentation icon at the right if docPath isn't empty,
+// like PresentTitledView's.
+func MakeTitleBar(title, docPath string) *zcontainer.StackView {
+	bar, _ := MakeBar(title, zgeo.HorCenter)
+	if docPath != "" {
+		bar.Add(DocumentationIconViewNewFunc(docPath), zgeo.CenterRight)
+	}
+	return bar
+}
+
 func MakeBar(stitle string, titleAlign zgeo.Alignment) (*zcontainer.StackView, *zlabel.Label) {
 	bar := zcontainer.StackViewHor("bar")
 	bar.SetSpacing(2)
