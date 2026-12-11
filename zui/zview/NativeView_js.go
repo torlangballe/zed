@@ -1130,8 +1130,11 @@ func (v *NativeView) setJSFunc(name string, isListener, isRemove bool, fn func(t
 	if !isRemove && v.jsFuncs == nil {
 		v.jsFuncs = map[string]js.Func{}
 		v.AddOnRemoveFunc(func() {
-			for _, f := range v.jsFuncs {
+			for fname, f := range v.jsFuncs {
 				// zlog.Info("NV: Release func:", v.Native(), name)
+				// Remove it as a listener first (no-op if it isn't one), or an event still being dispatched to v,
+				// like the key press that closed it, calls it after it's released.
+				v.JSCall("removeEventListener", zstr.HeadUntil(fname, ":"), f)
 				f.Release()
 			}
 		})

@@ -2392,17 +2392,18 @@ func (fv *FieldView) popupContent(target zview.View, f *Field) bool {
 		})
 		return true
 	}
-	att := zpresent.AttributesDefault()
-	att.Alignment = zgeo.TopLeft // | zgeo.HorOut
-	att.PlaceOverMargin = zgeo.SizeD(-8, -4)
 	stack := zcontainer.StackViewVert("popup")
 	stack.SetMarginS(zgeo.SizeD(14, 10))
 	stack.SetBGColor(zgeo.ColorWhite)
+	stack.SetCorner(5)
+	stack.SetDropShadow(zgeo.DropShadow{Delta: zgeo.SizeD(4, 4), Blur: 8, Color: zgeo.ColorNewGray(0.2, 1)})
+	stack.JSSet("className", "znofocus")
+	stack.SetCanTabFocus(true) // so it gets the Escape key that closes it
 	label := zlabel.New(str)
 	label.SetMaxLines(0)
 	label.SetColor(target.Native().Color())
 	stack.Add(label, zgeo.Center|zgeo.Expand)
-	zpresent.PopupView(stack, target, att)
+	zcontainer.PopupOver(stack, target, stack, zgeo.TopLeft, zgeo.Rect{Pos: zgeo.PosD(-8, -4)}, nil)
 	return true
 }
 

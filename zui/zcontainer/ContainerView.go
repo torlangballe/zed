@@ -292,7 +292,9 @@ func (v *ContainerView) addPopup(view zview.View, align zgeo.Alignment, marg zge
 // marg relative to over's rect. It closes when the mouse is pressed outside it, or Escape is pressed in it, which
 // uses view's key handler. closed (if not nil) is called with dismissed true then, or with what is passed to the
 // returned close func. Closing focuses over. It isn't closed or called if the container is removed first.
-func PopupOver(view, over zview.View, align zgeo.Alignment, marg zgeo.Rect, closed func(dismissed bool)) (close func(dismissed bool)) {
+// If focus isn't nil, it is focused once shown, so it gets keys like Escape. It is done after a short delay, so the
+// mouse down that might have opened the popup has finished, as it would otherwise take the focus.
+func PopupOver(view, over, focus zview.View, align zgeo.Alignment, marg zgeo.Rect, closed func(dismissed bool)) (close func(dismissed bool)) {
 	host := nearestContainer(over)
 	if host == nil {
 		zlog.Error("no container to pop up in:", over.Native().Hierarchy())
@@ -326,6 +328,13 @@ func PopupOver(view, over zview.View, align zgeo.Alignment, marg zgeo.Rect, clos
 		return true
 	})
 	host.addPopup(view, align, marg, "", over)
+	if focus != nil {
+		ztimer.StartIn(0.1, func() {
+			if !isClosed {
+				focus.Native().Focus(true)
+			}
+		})
+	}
 	return close
 }
 

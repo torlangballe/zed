@@ -38,7 +38,6 @@ import (
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zslices"
 	"github.com/torlangballe/zed/zutil/zstr"
-	"github.com/torlangballe/zed/zutil/ztimer"
 	"github.com/torlangballe/zed/zutil/zwords"
 )
 
@@ -820,9 +819,6 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 			list.SetContentOffset(scrollY, false, nil)
 			list.LayoutCells(false)
 		}
-		ztimer.StartIn(0.1, func() {
-			list.Focus(true)
-		})
 		if shown != nil {
 			shown(list.ScrollToCellAndLayout(ml.rowIDForCrumb(crumb)))
 		}
@@ -879,7 +875,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	stack.AddOnRemoveFunc(func() { // also when the container is removed with the popup open
 		ml.closePopup = nil
 	})
-	closePopup = zcontainer.PopupOver(stack, ml.View, zgeo.TopLeft, marg, closed)
+	closePopup = zcontainer.PopupOver(stack, ml.View, list, zgeo.TopLeft, marg, closed)
 	ml.closePopup = closePopup
 	presented()
 }

@@ -302,10 +302,13 @@ func (tr *TableRow[S]) ArrangeChildren() {
 	freeOnly := true
 	tr.FieldView.ArrangeAdvanced(freeOnly)
 
-	for _, child := range (tr.View.(zcontainer.ChildrenOwner)).GetChildren(false) {
-		fname := child.ObjectName()
+	for _, c := range tr.Cells {
+		if c.View == nil || c.Collapsed || c.IsPopup { // popups are placed by ArrangeAdvanced above, they aren't columns
+			continue
+		}
+		fname := c.View.ObjectName()
 		r := tr.Table.fieldRects[fname]
-		child.SetRect(r)
+		c.View.SetRect(r)
 		// zlog.Info("TR.ArrangeChildren:", fname, tr.Rect(), r)
 	}
 }
