@@ -799,6 +799,12 @@ func (v *GridListView) CalculatedSize(total zgeo.Size) (s, max zgeo.Size) {
 }
 
 func (v *GridListView) CalculatedGridSize(total zgeo.Size) zgeo.Size {
+	return v.calculatedGridSize(total, true)
+}
+
+// calculatedGridSize is the size of the grid's rows. If limitMaxRows is false, MaxRowsForFullSize isn't used,
+// as the list's content needs to fit all rows to scroll through them, even if the list itself only shows some.
+func (v *GridListView) calculatedGridSize(total zgeo.Size, limitMaxRows bool) zgeo.Size {
 	if v.CellCountFunc() == 0 {
 		return v.MinSize()
 	}
@@ -808,7 +814,7 @@ func (v *GridListView) CalculatedGridSize(total zgeo.Size) zgeo.Size {
 	// zlog.Info("CalculatedSize cs:", total, v.BarSize(), totalMinusBar, childSize, nx, ny)
 	// zlog.Info("CalculatedGridSize childsize:", childSize, totalMinusBar.W, nx, ny)
 	zint.Maximize(&ny, v.MinRowsForFullSize)
-	if v.MaxRowsForFullSize != 0 {
+	if limitMaxRows && v.MaxRowsForFullSize != 0 {
 		zint.Minimize(&ny, v.MaxRowsForFullSize)
 	}
 	s := v.margin.Size.Negative()
@@ -1056,7 +1062,7 @@ func (v *GridListView) SetRect(rect zgeo.Rect) {
 		return
 	}
 	r := rect.Plus(zgeo.RectFromXY2(v.FocusWidth-1, v.FocusWidth, -v.FocusWidth+1, -v.FocusWidth+1))
-	s := v.CalculatedGridSize(r.Size)
+	s := v.calculatedGridSize(r.Size, false)
 	w := r.Size.W - v.BarSize()
 	cs := zgeo.SizeD(w, s.H)
 	// zlog.Info("GLV:SetRect", v.Hierarchy(), rect, r, cs)
