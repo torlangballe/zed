@@ -289,13 +289,20 @@ func (v *ContainerView) addPopup(view zview.View, align zgeo.Alignment, marg zge
 }
 
 // PopupOver adds view as a popup (see PopupView) to the nearest ContainerView at or above over, placed with align and
-// marg relative to over's rect. It closes when the mouse is pressed outside it, or Escape is pressed in it, which
+// marg relative to over's rect. If over is nil, the current window's top view is used. It closes when the mouse is pressed outside it, or Escape is pressed in it, which
 // uses view's key handler. closed (if not nil) is called with dismissed true then, or with what is passed to the
 // returned close func. Closing focuses the view that had focus when it opened, or over if none did.
 // It isn't closed or called if the container is removed first.
 // If focus isn't nil, it is focused once shown, so it gets keys like Escape. It is done after a short delay, so the
 // mouse down that might have opened the popup has finished, as it would otherwise take the focus.
 func PopupOver(view, over, focus zview.View, align zgeo.Alignment, marg zgeo.Rect, closed func(dismissed bool)) (close func(dismissed bool)) {
+	if over == nil {
+		win := zwindow.Current()
+		if win == nil {
+			win = zwindow.GetMain()
+		}
+		over = zwindow.TopView(win)
+	}
 	host := nearestContainer(over)
 	if host == nil {
 		zlog.Error("no container to pop up in:", over.Native().Hierarchy())

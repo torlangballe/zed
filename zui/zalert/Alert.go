@@ -13,7 +13,6 @@ import (
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/zview"
-	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zscreen"
@@ -305,12 +304,7 @@ func PopupOKCanceledView(view, over zview.View, title string, flags int64, barVi
 		return true
 	})
 	align := zgeo.TopLeft
-	if over == nil {
-		win := zwindow.Current()
-		if win == nil {
-			win = zwindow.GetMain()
-		}
-		over = zwindow.TopView(win)
+	if over == nil { // PopupOver uses the window's top view
 		align = zgeo.Center
 	}
 	closePopup = zcontainer.PopupOver(root, over, nil, align, zgeo.Rect{}, func(dismissed bool) {

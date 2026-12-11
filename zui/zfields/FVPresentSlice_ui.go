@@ -8,11 +8,12 @@ import (
 
 	"github.com/torlangballe/zed/zui/zalert"
 	"github.com/torlangballe/zed/zui/zcheckbox"
+	"github.com/torlangballe/zed/zui/zcontainer"
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zpresent"
+	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/zview"
-	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zbool"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
@@ -191,33 +192,37 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 		wild := zlabel.New("Use *x*->*y* to replace x in each item with y,\nreplacing wildcards with their matches")
 		wild.SetMaxLines(2)
 		wildCards = wild // We need to
-		tv := getFocusedEmptyTextView(&fview.NativeView)
-		wild.Show(tv != nil)
 		wild.SetCanTabFocus(false)
 		wild.SetTextAlignment(zgeo.TopCenter)
 		wild.SetFont(zgeo.FontNice(zgeo.FontDefaultSize, zgeo.FontStyleNormal))
 		wild.SetColor(zgeo.ColorGray)
-		wild.SetPressedDownHandler("", 0, func() bool {
-			tv := getFocusedEmptyTextView(wild.Parent())
+		wild.SetPressedDownHandler("", 0, func() bool { // fills in the pattern in an empty text field being edited
+			tv := getFocusedEmptyTextView(&fview.NativeView)
 			if tv != nil {
 				tv.SetText("*x*->*y*")
 			}
 			return true
 		})
-		att.PresentedFunc = func(win *zwindow.Window) {
-			fview.HandleFocusInChildren(true, false, func(view zview.View, focused bool) {
-				fvp := ParentFieldView(view)
-				// zlog.Info("FOC FV:", fvp.Hierarchy(), fview.Hierarchy())
-				focusInTopFV := (fvp == fview)
-				tv, _ := view.(*ztext.TextView)
-				wild.Show(focusInTopFV && tv != nil && tv.Text() == "")
-			})
-		}
 	}
 	// originalStruct := zreflect.CopyAny(editStruct)
-	if isReadOnly {
-		att.FocusView = fview
-		zpresent.PresentTitledView(fview, title, att, nil, nil)
+	if isReadOnly { // popped up without buttons, it closes on Escape or a press outside it
+		root := zcontainer.StackViewVert("view")
+		root.SetSpacing(0)
+		root.SetBGColor(zstyle.DefaultBGColor())
+		root.SetDropShadow(zstyle.DropShadowDefault())
+		if zstyle.Dark {
+			root.SetStroke(1, zgeo.ColorDarkGray, false)
+		}
+		if title != "" {
+			bar, _ := zpresent.MakeBar(title, zgeo.HorCenter)
+			root.Add(bar, zgeo.TopCenter|zgeo.HorExpand)
+		}
+		root.Add(fview, zgeo.TopCenter|zgeo.Expand)
+		align := zgeo.TopLeft
+		if att.PlaceOverView == nil { // PopupOver uses the window's top view
+			align = zgeo.Center
+		}
+		zcontainer.PopupOver(root, att.PlaceOverView, fview, align, zgeo.Rect{}, nil)
 		return
 	}
 	var barViews []zview.View
