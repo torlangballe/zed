@@ -13,10 +13,12 @@ import (
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/zview"
+	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
 	"github.com/torlangballe/zed/zutil/zscreen"
 	"github.com/torlangballe/zed/zutil/zstr"
+	"github.com/torlangballe/zed/zutil/ztimer"
 	"github.com/torlangballe/zed/zutil/zwords"
 )
 
@@ -250,43 +252,15 @@ func addButton(bar *zcontainer.StackView, title string, isOKButton bool, done fu
 	return button
 }
 
-const DisableOKCancelKeyDefaults = 1
+const DisableOKCancelKeyDefaults = 1 // a flag for PopupOKCanceledView to not press OK on Return
 
-func PresentOKCanceledView(view zview.View, title string, att zpresent.Attributes, barViews []zview.View, done func(ok bool) (close bool)) {
-	stack := zcontainer.StackViewVert("alert")
-	stack.SetBGColor(zstyle.DefaultBGColor())
-	stack.SetMargin(zgeo.RectFromXY2(borderMargin, borderMargin, -borderMargin, -borderMargin))
-
-	stack.Add(view, zgeo.TopCenter|zgeo.Expand)
-	bar := zcontainer.StackViewHor("bar")
-	bar.SetMargin(zgeo.RectFromXY2(5, 5, -5, -5))
-	stack.Add(bar, zgeo.TopRight|zgeo.HorExpand, zgeo.SizeD(0, 2))
-
-	close := func(dismissed bool) {
-		zpresent.Close(stack.Native().Parent(), dismissed, nil)
-	}
-	cancelButton := addButton(bar, "Cancel", false, done, close)
-	okButton := addButton(bar, "OK", true, done, close)
-	if att.CustomFlags&DisableOKCancelKeyDefaults == 0 {
-		okButton.MakeReturnKeyDefault()
-		cancelButton.MakeEscapeCanceler()
-	}
-	for _, v := range barViews {
-		bar.Add(v, zgeo.TopLeft)
-	}
-	att.Modal = true
-	if title != "" {
-		zpresent.PresentTitledView(stack, title, att, nil, nil)
-	} else {
-		zpresent.PresentView(stack, att)
-	}
-}
-
-// PopupOKCanceledView pops up view with a Cancel and OK button below, and a title bar if title isn't empty, over the
-// over view, with zcontainer.PopupOver. It is modal: the rest of the page is dimmed and can't be used while it's open.
+// PopupOKCanceledView pops up view with a Cancel and OK button below, and a title bar if title isn't empty, with
+// zcontainer.PopupOver. It is placed at over's top-left, or centered over the current window's top view if over is nil.
+// It is modal: the rest of the page is dimmed and can't be used while it's open. Its first focusable view is focused.
 // done is called when a button is pressed, and it closes if done returns true. Return presses OK, unless in a
-// multi-line text view, and Escape closes it as a Cancel, calling done(false) without the option to stay open.
-func PopupOKCanceledView(view, over zview.View, title string, barViews []zview.View, done func(ok bool) (close bool)) {
+// multi-line text view or flags has DisableOKCancelKeyDefaults. Escape closes it as a Cancel, calling done(false)
+// without the option to stay open.
+func PopupOKCanceledView(view, over zview.View, title string, flags int64, barViews []zview.View, done func(ok bool) (close bool)) {
 	root := zcontainer.StackViewVert("alert#type:dialog") // a <dialog> is shown modally, see zview.NativeView.SetAsTopLayer
 	root.SetSpacing(0)
 	root.SetBGColor(zstyle.DefaultBGColor())
@@ -320,7 +294,7 @@ func PopupOKCanceledView(view, over zview.View, title string, barViews []zview.V
 		bar.Add(v, zgeo.TopLeft)
 	}
 	stack.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool { // root's key handler is PopupOver's, for Escape
-		if !down || !km.Key.IsReturnish() || km.Modifier != zkeyboard.ModifierNone {
+		if flags&DisableOKCancelKeyDefaults != 0 || !down || !km.Key.IsReturnish() || km.Modifier != zkeyboard.ModifierNone {
 			return false
 		}
 		tv, _ := stack.GetFocusedChildView(false).(*ztext.TextView)
@@ -330,9 +304,21 @@ func PopupOKCanceledView(view, over zview.View, title string, barViews []zview.V
 		okButton.ClickAll()
 		return true
 	})
-	closePopup = zcontainer.PopupOver(root, over, view, zgeo.TopLeft, zgeo.Rect{}, func(dismissed bool) {
+	align := zgeo.TopLeft
+	if over == nil {
+		win := zwindow.Current()
+		if win == nil {
+			win = zwindow.GetMain()
+		}
+		over = zwindow.TopView(win)
+		align = zgeo.Center
+	}
+	closePopup = zcontainer.PopupOver(root, over, nil, align, zgeo.Rect{}, func(dismissed bool) {
 		if !doneCalled { // closed with Escape
 			go done(false)
 		}
+	})
+	ztimer.StartIn(0.1, func() { // after the mouse down that might have opened it, or it takes the focus
+		zcontainer.FocusNext(view, true, false)
 	})
 }

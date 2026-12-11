@@ -332,11 +332,7 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 		}
 		return done(ok)
 	}
-	if att.PlaceOverView != nil { // popped up over it, owned by its container
-		zalert.PopupOKCanceledView(fview, att.PlaceOverView, title, barViews, okCanceled)
-		return
-	}
-	zalert.PresentOKCanceledView(fview, title, att, barViews, okCanceled)
+	zalert.PopupOKCanceledView(fview, att.PlaceOverView, title, att.CustomFlags, barViews, okCanceled) // over the window if PlaceOverView is nil
 }
 
 func EditStructSlice[S any](structSlicePtr *[]S, params FieldViewParameters, title string, att zpresent.Attributes, done func(ok bool) (close bool)) {

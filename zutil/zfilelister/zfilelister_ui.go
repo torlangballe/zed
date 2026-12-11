@@ -13,7 +13,6 @@ import (
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
-	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/xrpc"
 	"github.com/torlangballe/zed/zutil/zbool"
@@ -268,8 +267,7 @@ func NewRemoteFileListerView(urlPrefix, urlStub string, opts DirOptions, rpcCall
 }
 
 func (v *FileListerView) Present(title string, got func(pickedPaths []string)) {
-	att := zpresent.ModalConfirmAttributes()
-	zalert.PresentOKCanceledView(v, title, att, nil, func(ok bool) bool {
+	zalert.PopupOKCanceledView(v, nil, title, 0, nil, func(ok bool) bool {
 		if ok {
 			got(v.DirOptions.PickedPaths)
 		}
