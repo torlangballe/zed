@@ -35,7 +35,8 @@ type ContainerView struct {
 type Cell struct {
 	zgeo.LayoutCell
 	NotInGrid bool
-	IsPopup   bool // a Free cell whose view is drawn above everything, see PopupView
+	IsPopup   bool       // a Free cell whose view is drawn above everything, see PopupView
+	popupOver zview.View // if set, the popup is aligned relative to this view, which can be anywhere inside the container, see PopupOver
 	View      zview.View
 	AnyInfo   any
 }
@@ -272,14 +273,71 @@ func (v *ContainerView) AddAdvanced(view zview.View, align zgeo.Alignment, marg 
 // but it is drawn above everything, see zview.NativeView.SetAsTopLayer. It is placed with align and marg relative to
 // the cell named relativeTo, or v if empty, and kept inside the window. Remove it with RemoveChild.
 func (v *ContainerView) PopupView(view zview.View, align zgeo.Alignment, marg zgeo.Rect, relativeTo string) *Cell {
+	return v.addPopup(view, align, marg, relativeTo, nil)
+}
+
+func (v *ContainerView) addPopup(view zview.View, align zgeo.Alignment, marg zgeo.Rect, relativeTo string, over zview.View) *Cell {
 	view.Native().SetAsTopLayer(true)
 	cell := v.AddAdvanced(view, align, marg, zgeo.SizeNull, -1, true)
 	cell.IsPopup = true
 	cell.RelativeToName = relativeTo
+	cell.popupOver = over
 	if v.IsPresented() {
 		v.ArrangeChild(*cell, zgeo.Rect{Size: v.Rect().Size}.Plus(v.margin))
 	}
 	return cell
+}
+
+// PopupOver adds view as a popup (see PopupView) to the nearest ContainerView at or above over, placed with align and
+// marg relative to over's rect. It closes when the mouse is pressed outside it, or Escape is pressed in it, which
+// uses view's key handler. closed (if not nil) is called with dismissed true then, or with what is passed to the
+// returned close func. Closing focuses over. It isn't closed or called if the container is removed first.
+func PopupOver(view, over zview.View, align zgeo.Alignment, marg zgeo.Rect, closed func(dismissed bool)) (close func(dismissed bool)) {
+	host := nearestContainer(over)
+	if host == nil {
+		zlog.Error("no container to pop up in:", over.Native().Hierarchy())
+		return func(bool) {}
+	}
+	nv := view.Native()
+	isClosed := false
+	nv.AddOnRemoveFunc(func() {
+		isClosed = true
+	})
+	close = func(dismissed bool) {
+		if isClosed {
+			return
+		}
+		host.RemoveChild(view, true)
+		over.Native().Focus(true)
+		if closed != nil {
+			closed(dismissed)
+		}
+	}
+	nv.SetOutsidePressHandler(func() {
+		close(true)
+	})
+	nv.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool {
+		if km.Key != zkeyboard.KeyEscape || km.Modifier != zkeyboard.ModifierNone {
+			return false
+		}
+		if down {
+			close(true)
+		}
+		return true
+	})
+	host.addPopup(view, align, marg, "", over)
+	return close
+}
+
+// nearestContainer returns the ContainerView of view, or of its nearest parent with one.
+func nearestContainer(view zview.View) *ContainerView {
+	for nv := view.Native(); nv != nil; nv = nv.Parent() {
+		cg, _ := nv.View.(ContainerGetter)
+		if cg != nil {
+			return cg.Container()
+		}
+	}
+	return nil
 }
 
 func (v *ContainerView) Contains(view zview.View) bool {
@@ -365,7 +423,10 @@ func (v *ContainerView) ArrangeChild(c Cell, r zgeo.Rect) zgeo.Rect {
 		total = winSize
 	}
 	s, _ := c.View.CalculatedSize(total)
-	if c.RelativeToName != "" {
+	if c.popupOver != nil { // over can be anywhere inside v, so get its rect relative to v
+		r = c.popupOver.Native().AbsoluteRect()
+		r.Pos.Subtract(v.AbsoluteRect().Pos)
+	} else if c.RelativeToName != "" {
 		rv, _ := v.FindCellWithName(c.RelativeToName)
 		// zlog.Info("CV Arrange relname:", c.View.Native().Hierarchy(), c.RelativeToName, rv != nil)
 		if rv != nil && rv.View != nil {

@@ -711,12 +711,6 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		list.ShowBar = false
 	}
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
-		if km.Key == zkeyboard.KeyEscape && km.Modifier == zkeyboard.ModifierNone {
-			if down {
-				closePopup(true)
-			}
-			return true
-		}
 		if km.Key.IsReturnish() {
 			// GridListView has already put the hovered row in its selection and cleared the hover, without calling the handler
 			ids := list.SelectedIDs()
@@ -847,10 +841,9 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		return
 	}
 	nv := ml.View.Native()
-	host := popupHostFor(ml.View)
 	win := zwindow.FromNativeView(nv)
-	if host == nil || win == nil {
-		zlog.Error("menu view has no container or window to pop up in:", nv.Hierarchy())
+	if win == nil {
+		zlog.Error("menu view has no window to pop up in:", nv.Hierarchy())
 		return
 	}
 	pos := nv.AbsoluteRect().Pos
@@ -877,42 +870,18 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		}
 	}
 	topLeft := zgeo.Rect{Pos: pos}.Align(size, align|zgeo.Out, zgeo.SizeNull).Pos
-	marg := zgeo.Rect{Pos: topLeft.Minus(host.AbsoluteRect().Pos).Minus(host.Margin().Pos)} // PopupView aligns in host's rect inside its margin
+	marg := zgeo.Rect{Pos: topLeft.Minus(nv.AbsoluteRect().Pos)} // offset from ml.View's top-left
 	shadow := zstyle.DropShadowDefault()
 	shadow.Delta = zgeo.SizeBoth(1)
 	shadow.Blur = 2
 	stack.SetDropShadow(shadow)
 	stack.SetCorner(5)
-	isClosed := false
-	stack.AddOnRemoveFunc(func() { // also when host is removed with the popup open
-		isClosed = true
+	stack.AddOnRemoveFunc(func() { // also when the container is removed with the popup open
 		ml.closePopup = nil
 	})
-	closePopup = func(dismissed bool) {
-		if isClosed {
-			return
-		}
-		host.RemoveChild(stack, true)
-		nv.Focus(true)
-		closed(dismissed)
-	}
+	closePopup = zcontainer.PopupOver(stack, ml.View, zgeo.TopLeft, marg, closed)
 	ml.closePopup = closePopup
-	stack.SetOutsidePressHandler(func() {
-		closePopup(true)
-	})
-	host.PopupView(stack, zgeo.TopLeft, marg, "")
 	presented()
-}
-
-// popupHostFor returns the ContainerView of view, or of its nearest parent with one, to add a popup to.
-func popupHostFor(view zview.View) *zcontainer.ContainerView {
-	for nv := view.Native(); nv != nil; nv = nv.Parent() {
-		cg, _ := nv.View.(zcontainer.ContainerGetter)
-		if cg != nil {
-			return cg.Container()
-		}
-	}
-	return nil
 }
 
 // typeAheadState collects characters typed in quick succession, to find the item whose name starts with them.
