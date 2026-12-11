@@ -438,6 +438,75 @@ func (v *NativeView) Show(show bool) {
 	v.SetJSStyle("visibility", str)
 }
 
+// topLayerStoppedEvents are stopped at a top layer view, so they don't reach the handlers of its parents in the DOM,
+// which it isn't visually part of. mouseup isn't stopped, as presses inside it listen for it on the window.
+var topLayerStoppedEvents = []string{"mousedown", "keydown", "keyup"}
+
+// SetAsTopLayer makes v a manual popover, drawn in the browser's top layer above everything, while staying a child of its
+// parent in the DOM. Its rect is then in window coordinates. ShowTopLayer shows it once it's in the document.
+// topLayerStoppedEvents don't propagate out of it.
+func (v *NativeView) SetAsTopLayer(on bool) {
+	for _, e := range topLayerStoppedEvents {
+		var stop func(this js.Value, args []js.Value) any
+		if on {
+			stop = func(this js.Value, args []js.Value) any {
+				args[0].Call("stopPropagation")
+				return nil
+			}
+		}
+		v.SetListenerJSFunc(e+":$toplayer", stop)
+	}
+	if on {
+		v.JSCall("setAttribute", "popover", "manual")
+		v.SetJSStyle("position", "fixed")
+		return
+	}
+	if v.IsTopLayerShown() {
+		v.JSCall("hidePopover")
+	}
+	v.JSCall("removeAttribute", "popover")
+	v.SetJSStyle("position", "absolute")
+}
+
+// ShowTopLayer shows v in the top layer if SetAsTopLayer is on, v is in the document, and it isn't shown already.
+// A popover is hidden every time it is added to the document, so this is done each time it is arranged.
+func (v *NativeView) ShowTopLayer() {
+	if v.JSCall("hasAttribute", "popover").Bool() && v.Element.Get("isConnected").Bool() && !v.IsTopLayerShown() {
+		v.JSCall("showPopover")
+	}
+}
+
+// SetOutsidePressHandler calls handler on a mouse down outside v, and stops it reaching what was pressed, like a blocker
+// behind a modal view would. It is for top layer views, which have no blocker. It stops when v is removed.
+func (v *NativeView) SetOutsidePressHandler(handler func()) {
+	doc := v.Document()
+	f := js.FuncOf(func(this js.Value, args []js.Value) any {
+		event := args[0]
+		if v.Element.Call("contains", event.Get("target")).Bool() {
+			return nil
+		}
+		event.Call("stopPropagation")
+		event.Call("preventDefault")
+		handler()
+		return nil
+	})
+	doc.Call("addEventListener", "mousedown", f, true) // capture, so it's seen before anything else handles it
+	v.AddOnRemoveFunc(func() {
+		doc.Call("removeEventListener", "mousedown", f, true)
+		f.Release()
+	})
+}
+
+// CanShowChildren is false if v's element can't show child elements, like an <img>, even if v is a container in Go.
+func (v *NativeView) CanShowChildren() bool {
+	return v.Element.Get("tagName").String() != "IMG"
+}
+
+// IsTopLayerShown is true if v is shown in the top layer, see SetAsTopLayer.
+func (v *NativeView) IsTopLayerShown() bool {
+	return v.JSCall("matches", ":popover-open").Bool()
+}
+
 func (v *NativeView) IsShown() bool {
 	return v.JSStyle().Get("visibility").String() != "hidden"
 }

@@ -26,7 +26,6 @@ import (
 	"github.com/torlangballe/zed/zui/zimageview"
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zlabel"
-	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/ztextinfo"
 	"github.com/torlangballe/zed/zui/zuiparts"
@@ -84,7 +83,7 @@ type MenuList struct {
 	popupItems                []MenuListItem
 	fixedItems                []MenuListItem
 	hasShortcut               bool
-	currentPopupStack         *zcontainer.StackView
+	closePopup                func(dismissed bool)    // closes the popup while it is open
 	currentList               *zgridlist.GridListView // the popup's list while it is open
 	needsSave                 bool
 	isRemoved                 bool
@@ -634,7 +633,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		}
 	}
 	stack := zcontainer.StackViewVert("menued-pop-stack")
-	ml.currentPopupStack = stack
+	var closePopup func(dismissed bool) // set when it's presented below
 	stack.SetMargin(zgeo.RectFromXY2(0, topMarg, 0, -bottomMarg))
 	list := zgridlist.NewView("menu-list")
 	ml.currentList = list
@@ -712,6 +711,12 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		list.ShowBar = false
 	}
 	list.HandleKeyFunc = func(km zkeyboard.KeyMod, down bool) bool {
+		if km.Key == zkeyboard.KeyEscape && km.Modifier == zkeyboard.ModifierNone {
+			if down {
+				closePopup(true)
+			}
+			return true
+		}
 		if km.Key.IsReturnish() {
 			// GridListView has already put the hovered row in its selection and cleared the hover, without calling the handler
 			ids := list.SelectedIDs()
@@ -747,13 +752,13 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 			i, _ := strconv.Atoi(ids[0])
 			item := ml.popupItems[i]
 			if item.IsSeparator {
-				zpresent.Close(stack, false, nil)
+				closePopup(false)
 				return
 			}
 			if item.IsAction {
 				// ml.popupItems[i].Selected = false
 				if item.Function != nil {
-					zpresent.Close(stack, false, nil)
+					closePopup(false)
 					item.Function()
 					// ml.getItems() // getItems+UpdateTitleAndImage assumes things; Entire view owning menu might be gone... removing to see what will happen
 					// ml.UpdateTitleAndImage()
@@ -763,7 +768,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 					}
 				} else if ml.ActionHandlerFunc != nil {
 					id := item.Value.(string)
-					zpresent.Close(stack, false, nil)
+					closePopup(false)
 					ml.ActionHandlerFunc(id)
 					if !ml.isRemoved {
 						ml.getItems()
@@ -790,7 +795,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 			ml.popupItems[i].Selected = !ml.popupItems[i].Selected
 			list.LayoutCells(true)
 			if !ml.IsMultiple {
-				zpresent.Close(stack, false, nil)
+				closePopup(false)
 			}
 		}
 		for _, id := range ids {
@@ -814,39 +819,9 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		list.UnselectAll(false)
 		ml.saveToStore()
 	}
-	att := zpresent.AttributesDefault()
-	att.Modal = true
-	att.ModalDimBackground = false
-	att.ModalCloseOnOutsidePress = true
-	att.ModalDropShadows[0].Delta = zgeo.SizeBoth(1)
-	att.ModalDropShadows[0].Blur = 2
-	att.ModalDismissOnEscapeKey = true
 	stack.SetStroke(1, zgeo.ColorNewGray(0.5, 1), false)
-	pos := ml.PopPos
 	var scrollY float64
-	if ml.View != nil {
-		nv := ml.View.Native()
-		pos = nv.AbsoluteRect().Pos
-		att.PlaceOverView = ml.View // so it's presented in ml.View's window, not the focused one
-		if shown == nil {
-			index, top, offset, found := ml.placeSelectedRowOver(nv, list, stack)
-			if found { // put the selected row over the button. Alignment makes pos the popup's top-left corner
-				pos.Y = top
-				scrollY = offset
-				att.Alignment = zgeo.Right | zgeo.Bottom
-				list.CurrentHoverID = strconv.Itoa(index)
-			}
-		}
-	}
-	att.Pos = &pos
-	//	list.Focus(true)
-	att.PresentedFunc = func(win *zwindow.Window) {
-		if win == nil {
-			if shown != nil {
-				shown(nil)
-			}
-			return
-		}
+	presented := func() {
 		if scrollY != 0 {
 			list.SetContentOffset(scrollY, false, nil)
 			list.LayoutCells(false)
@@ -858,7 +833,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 			shown(list.ScrollToCellAndLayout(ml.rowIDForCrumb(crumb)))
 		}
 	}
-	att.ClosedFunc = func(dismissed bool) {
+	closed := func(dismissed bool) {
 		ml.currentList = nil
 		if !dismissed || ml.IsMultiple { // if multiple, we handle any select/deselect done
 			ml.UpdateTitleAndImage()
@@ -868,7 +843,85 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 			ml.UpdateTitleAndImage()
 		}
 	}
-	zpresent.PresentView(stack, att)
+	if ml.View == nil { // TODO: popping up at PopPos, with no view to own the popup
+		return
+	}
+	nv := ml.View.Native()
+	host := popupHostFor(ml.View)
+	win := zwindow.FromNativeView(nv)
+	if host == nil || win == nil {
+		zlog.Error("menu view has no container or window to pop up in:", nv.Hierarchy())
+		return
+	}
+	pos := nv.AbsoluteRect().Pos
+	var align zgeo.Alignment
+	if shown == nil {
+		index, top, offset, found := ml.placeSelectedRowOver(nv, list, stack)
+		if found { // put the selected row over the view
+			pos.Y = top
+			scrollY = offset
+			align = zgeo.Right | zgeo.Bottom // makes pos the popup's top-left corner
+			list.CurrentHoverID = strconv.Itoa(index)
+		}
+	}
+	winRect := zgeo.Rect{Size: win.ContentRect().Size}
+	size, _ := stack.CalculatedSize(winRect.Size)
+	if align == zgeo.AlignmentNone { // open towards the middle of the window, like zpresent does
+		center := winRect.Center()
+		align = zgeo.Right | zgeo.Bottom
+		if pos.X > center.X {
+			align = zgeo.Left | zgeo.Bottom
+		}
+		if pos.Y > center.Y {
+			align = align&zgeo.Horizontal | zgeo.Top
+		}
+	}
+	topLeft := zgeo.Rect{Pos: pos}.Align(size, align|zgeo.Out, zgeo.SizeNull).Pos
+	marg := zgeo.Rect{Pos: topLeft.Minus(host.Native().AbsoluteRect().Pos).Minus(host.Margin().Pos)} // PopupView aligns in host's rect inside its margin
+	shadow := zstyle.DropShadowDefault()
+	shadow.Delta = zgeo.SizeBoth(1)
+	shadow.Blur = 2
+	stack.SetDropShadow(shadow)
+	stack.SetCorner(5)
+	isClosed := false
+	stack.AddOnRemoveFunc(func() { // also when host is removed with the popup open
+		isClosed = true
+		ml.closePopup = nil
+	})
+	closePopup = func(dismissed bool) {
+		if isClosed {
+			return
+		}
+		host.RemoveChild(stack, true)
+		nv.Focus(true)
+		closed(dismissed)
+	}
+	ml.closePopup = closePopup
+	stack.SetOutsidePressHandler(func() {
+		closePopup(true)
+	})
+	host.PopupView(stack, zgeo.TopLeft, marg, "")
+	presented()
+}
+
+// popupHost is a container a menu can be popped up in, see zcontainer.ContainerView.PopupView.
+type popupHost interface {
+	zview.View
+	PopupView(view zview.View, align zgeo.Alignment, marg zgeo.Rect, relativeTo string) *zcontainer.Cell
+	RemoveChild(subView zview.View, callRemoveFuncs bool)
+	Margin() zgeo.Rect
+}
+
+// popupHostFor returns view if it is a popupHost, or its nearest parent that is. Containers whose element can't show
+// children, like XImageView's <img>, are skipped.
+func popupHostFor(view zview.View) popupHost {
+	for nv := view.Native(); nv != nil; nv = nv.Parent() {
+		host, _ := nv.View.(popupHost)
+		if host != nil && nv.CanShowChildren() {
+			return host
+		}
+	}
+	return nil
 }
 
 // typeAheadState collects characters typed in quick succession, to find the item whose name starts with them.
@@ -971,8 +1024,8 @@ func (ml *MenuList) placeSelectedRowOver(nv *zview.NativeView, list *zgridlist.G
 		return 0, 0, 0, false
 	}
 	r := nv.AbsoluteRect()
-	want := r.Pos.Y + (r.Size.H-rowH)/2 - rowTop   // the popup's top that puts the row over nv, if all rows are shown
-	total := win.ContentRect().ExpandedD(-10).Size // what zpresent calculates the popup's size with
+	want := r.Pos.Y + (r.Size.H-rowH)/2 - rowTop // the popup's top that puts the row over nv, if all rows are shown
+	total := win.ContentRect().Size              // what PopupView calculates the popup's size with
 	maxY := win.ContentRect().Size.H - winMarg
 	list.ShowBar = false
 	full, _ := stack.CalculatedSize(total)
@@ -1056,8 +1109,8 @@ func (ml *MenuList) rowIDForCrumb(crumb string) string {
 }
 
 func (ml *MenuList) ClosePopup() {
-	if ml.currentPopupStack != nil {
-		zpresent.Close(ml.currentPopupStack, false, nil)
+	if ml.closePopup != nil {
+		ml.closePopup(false)
 	}
 }
 

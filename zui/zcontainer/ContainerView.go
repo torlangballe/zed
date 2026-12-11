@@ -14,6 +14,7 @@ import (
 	"github.com/torlangballe/zed/zui/zkeyboard"
 	"github.com/torlangballe/zed/zui/zuiparts"
 	"github.com/torlangballe/zed/zui/zview"
+	"github.com/torlangballe/zed/zui/zwindow"
 	"github.com/torlangballe/zed/zutil/zdebug"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
@@ -34,6 +35,7 @@ type ContainerView struct {
 type Cell struct {
 	zgeo.LayoutCell
 	NotInGrid bool
+	IsPopup   bool // a Free cell whose view is drawn above everything, see PopupView
 	View      zview.View
 	AnyInfo   any
 }
@@ -256,6 +258,20 @@ func (v *ContainerView) AddAdvanced(view zview.View, align zgeo.Alignment, marg 
 	return v.addCellWithAdder(Cell{LayoutCell: lc, View: view}, index)
 }
 
+// PopupView adds view as a popup cell. It is a native child of v, so it is owned and removed like other children,
+// but it is drawn above everything, see zview.NativeView.SetAsTopLayer. It is placed with align and marg relative to
+// the cell named relativeTo, or v if empty, and kept inside the window. Remove it with RemoveChild.
+func (v *ContainerView) PopupView(view zview.View, align zgeo.Alignment, marg zgeo.Rect, relativeTo string) *Cell {
+	view.Native().SetAsTopLayer(true)
+	cell := v.AddAdvanced(view, align, marg, zgeo.SizeNull, -1, true)
+	cell.IsPopup = true
+	cell.RelativeToName = relativeTo
+	if v.IsPresented() {
+		v.ArrangeChild(*cell, zgeo.Rect{Size: v.Rect().Size}.Plus(v.margin))
+	}
+	return cell
+}
+
 func (v *ContainerView) Contains(view zview.View) bool {
 	for _, c := range v.Cells {
 		if c.View == view {
@@ -328,7 +344,17 @@ func (v *ContainerView) ArrangeChild(c Cell, r zgeo.Rect) zgeo.Rect {
 		return zgeo.RectNull
 	}
 	ir := r.ExpandedD(-1) // -2?
-	s, _ := c.View.CalculatedSize(ir.Size)
+	total := ir.Size
+	var winSize zgeo.Size
+	if c.IsPopup { // it can be as big as the window, not just v
+		win := zwindow.FromNativeView(v.Native())
+		if win == nil {
+			return zgeo.RectNull
+		}
+		winSize = win.ContentRect().Size
+		total = winSize
+	}
+	s, _ := c.View.CalculatedSize(total)
 	if c.RelativeToName != "" {
 		rv, _ := v.FindCellWithName(c.RelativeToName)
 		// zlog.Info("CV Arrange relname:", c.View.Native().Hierarchy(), c.RelativeToName, rv != nil)
@@ -340,6 +366,13 @@ func (v *ContainerView) ArrangeChild(c Cell, r zgeo.Rect) zgeo.Rect {
 	// if c.View != nil && c.View.ObjectName() == "left-pole" {
 	// 	zlog.Info("ALIGN:", r, s, c.Alignment, c.Margin, "->", rv)
 	// }
+	if c.IsPopup { // it's in the top layer, so its rect is in window coordinates
+		rv.Pos.Add(v.AbsoluteRect().Pos)
+		rv = rv.MovedInto(zgeo.Rect{Size: winSize})
+		c.View.SetRect(rv)
+		c.View.Native().ShowTopLayer()
+		return rv
+	}
 	c.View.SetRect(rv)
 	return rv
 }

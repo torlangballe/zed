@@ -359,6 +359,7 @@ func Current() *Window {
 
 func (win *Window) AddStyle() {
 	styleStr := `
+	[popover] { inset: auto; margin: 0; border: none; padding: 0; overflow: visible; color: inherit; background-color: transparent; }
 	.rounded:focus { outline: solid 3px rgb(147,180,248); outline-offset: -3px; }
 	.znofocus:focus { outline: none; }
 	input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; }
