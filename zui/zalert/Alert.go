@@ -11,6 +11,7 @@ import (
 	"github.com/torlangballe/zed/zui/zlabel"
 	"github.com/torlangballe/zed/zui/zpresent"
 	"github.com/torlangballe/zed/zui/zstyle"
+	"github.com/torlangballe/zed/zui/ztext"
 	"github.com/torlangballe/zed/zui/zview"
 	"github.com/torlangballe/zed/zutil/zgeo"
 	"github.com/torlangballe/zed/zutil/zlog"
@@ -231,17 +232,16 @@ func (a *Alert) Show(handle func(result Result)) {
 	zpresent.PresentView(stack, att)
 }
 
-func addButton(bar *zcontainer.StackView, view zview.View, title string, isOKButton bool, done func(isOKButton bool) (close bool)) *zbutton.Button {
+// addButton adds an OK or Cancel button to bar, that calls done, and then close with dismissed set for Cancel if done returns true.
+func addButton(bar *zcontainer.StackView, title string, isOKButton bool, done func(isOKButton bool) (close bool), close func(dismissed bool)) *zbutton.Button {
 	button := zbutton.New(title)
 	button.SetMinWidth(80)
 	bar.Add(button, zgeo.TopRight)
 	button.SetPressedHandler("", zkeyboard.ModifierNone, func() {
 		button.SetUsable(false)
-		parent := view.Native().Parent()
 		go func() {
-			close := done(isOKButton)
-			if close {
-				zpresent.Close(parent, !isOKButton, nil)
+			if done(isOKButton) {
+				close(!isOKButton)
 			} else {
 				button.SetUsable(true)
 			}
@@ -262,8 +262,11 @@ func PresentOKCanceledView(view zview.View, title string, att zpresent.Attribute
 	bar.SetMargin(zgeo.RectFromXY2(5, 5, -5, -5))
 	stack.Add(bar, zgeo.TopRight|zgeo.HorExpand, zgeo.SizeD(0, 2))
 
-	cancelButton := addButton(bar, stack, "Cancel", false, done)
-	okButton := addButton(bar, stack, "OK", true, done)
+	close := func(dismissed bool) {
+		zpresent.Close(stack.Native().Parent(), dismissed, nil)
+	}
+	cancelButton := addButton(bar, "Cancel", false, done, close)
+	okButton := addButton(bar, "OK", true, done, close)
 	if att.CustomFlags&DisableOKCancelKeyDefaults == 0 {
 		okButton.MakeReturnKeyDefault()
 		cancelButton.MakeEscapeCanceler()
@@ -277,4 +280,59 @@ func PresentOKCanceledView(view zview.View, title string, att zpresent.Attribute
 	} else {
 		zpresent.PresentView(stack, att)
 	}
+}
+
+// PopupOKCanceledView pops up view with a Cancel and OK button below, and a title bar if title isn't empty, over the
+// over view, with zcontainer.PopupOver. It is modal: the rest of the page is dimmed and can't be used while it's open.
+// done is called when a button is pressed, and it closes if done returns true. Return presses OK, unless in a
+// multi-line text view, and Escape closes it as a Cancel, calling done(false) without the option to stay open.
+func PopupOKCanceledView(view, over zview.View, title string, barViews []zview.View, done func(ok bool) (close bool)) {
+	root := zcontainer.StackViewVert("alert#type:dialog") // a <dialog> is shown modally, see zview.NativeView.SetAsTopLayer
+	root.SetSpacing(0)
+	root.SetBGColor(zstyle.DefaultBGColor())
+	root.SetDropShadow(zstyle.DropShadowDefault())
+	if zstyle.Dark {
+		root.SetStroke(1, zgeo.ColorDarkGray, false)
+	}
+	if title != "" {
+		titleBar, _ := zpresent.MakeBar(title, zgeo.HorCenter)
+		root.Add(titleBar, zgeo.TopCenter|zgeo.HorExpand)
+	}
+	stack := zcontainer.StackViewVert("alert")
+	stack.SetMargin(zgeo.RectFromXY2(borderMargin, borderMargin, -borderMargin, -borderMargin))
+	stack.Add(view, zgeo.TopCenter|zgeo.Expand)
+	bar := zcontainer.StackViewHor("bar")
+	bar.SetMargin(zgeo.RectFromXY2(5, 5, -5, -5))
+	stack.Add(bar, zgeo.TopRight|zgeo.HorExpand, zgeo.SizeD(0, 2))
+	root.Add(stack, zgeo.TopCenter|zgeo.Expand)
+
+	var closePopup func(dismissed bool)
+	doneCalled := false // set when a button calls done, so closing doesn't call it again
+	close := func(dismissed bool) {
+		doneCalled = true
+		closePopup(dismissed)
+	}
+	addButton(bar, "Cancel", false, done, close)
+	okButton := addButton(bar, "OK", true, done, close)
+	okButton.SetStroke(2, zstyle.Col(zgeo.ColorNew(0.4, 0.4, 1, 1), zgeo.ColorNew(0.8, 0.8, 1, 1)), true) // the look of MakeReturnKeyDefault,
+	okButton.SetCorner(6)                                                                                 // its window key handler doesn't get keys from a popup
+	for _, v := range barViews {
+		bar.Add(v, zgeo.TopLeft)
+	}
+	stack.SetKeyHandler(func(km zkeyboard.KeyMod, down bool) bool { // root's key handler is PopupOver's, for Escape
+		if !down || !km.Key.IsReturnish() || km.Modifier != zkeyboard.ModifierNone {
+			return false
+		}
+		tv, _ := stack.GetFocusedChildView(false).(*ztext.TextView)
+		if tv != nil && tv.MaxLines() > 1 {
+			return false
+		}
+		okButton.ClickAll()
+		return true
+	})
+	closePopup = zcontainer.PopupOver(root, over, view, zgeo.TopLeft, zgeo.Rect{}, func(dismissed bool) {
+		if !doneCalled { // closed with Escape
+			go done(false)
+		}
+	})
 }

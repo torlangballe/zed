@@ -225,7 +225,7 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 		barViews = append(barViews, wildCards)
 	}
 	// zlog.Info("EDIT Struct:", zlog.Full(originalStruct))
-	zalert.PresentOKCanceledView(fview, title, att, barViews, func(ok bool) (close bool) {
+	okCanceled := func(ok bool) (close bool) {
 		var doClose = new(zbool.BoolInd)
 		if ok {
 			err := fview.ToData(true)
@@ -331,7 +331,12 @@ func EditOrViewStructAnySlice(structSlicePtr any, isReadOnly bool, params FieldV
 			return doClose.IsTrue()
 		}
 		return done(ok)
-	})
+	}
+	if att.PlaceOverView != nil { // popped up over it, owned by its container
+		zalert.PopupOKCanceledView(fview, att.PlaceOverView, title, barViews, okCanceled)
+		return
+	}
+	zalert.PresentOKCanceledView(fview, title, att, barViews, okCanceled)
 }
 
 func EditStructSlice[S any](structSlicePtr *[]S, params FieldViewParameters, title string, att zpresent.Attributes, done func(ok bool) (close bool)) {

@@ -2537,6 +2537,15 @@ func (v *FieldView) fieldToDataItem(f *Field, view zview.View) (value reflect.Va
 	}
 	if f.Enum != "" || f.LocalEnum != "" || f.HasFlag(FlagEmptyEnum) {
 		mv, _ := view.(*zmenu.MenuView)
+		if mv != nil && finfo.ReflectValue.Kind() == reflect.Slice { // a multi-select menu, like []Feature with enum:Features
+			sliceType := finfo.ReflectValue.Type()
+			slice := reflect.Zero(sliceType) // nil if nothing is selected
+			for _, val := range mv.MenuList.SelectedValues() {
+				slice = reflect.Append(slice, reflect.ValueOf(val).Convert(sliceType.Elem()))
+			}
+			finfo.ReflectValue.Set(slice)
+			return finfo.ReflectValue, nil
+		}
 		if mv != nil {
 			iface := mv.MenuList.SelectedValue()
 			vo := reflect.ValueOf(iface)

@@ -442,9 +442,14 @@ func (v *NativeView) Show(show bool) {
 // which it isn't visually part of. mouseup isn't stopped, as presses inside it listen for it on the window.
 var topLayerStoppedEvents = []string{"mousedown", "keydown", "keyup"}
 
+// topLayerModalAttribute marks a <dialog> top layer view, which is shown modally, see SetAsTopLayer.
+const topLayerModalAttribute = "data-ztopmodal"
+
 // SetAsTopLayer makes v a manual popover, drawn in the browser's top layer above everything, while staying a child of its
 // parent in the DOM. Its rect is then in window coordinates. ShowTopLayer shows it once it's in the document.
 // topLayerStoppedEvents don't propagate out of it.
+// If v's element is a <dialog> (made with "#type:dialog" in its name), it is shown modally instead: the rest of the
+// page is dimmed and can't be used while it's shown. It doesn't close itself on Escape, its owner does that.
 func (v *NativeView) SetAsTopLayer(on bool) {
 	for _, e := range topLayerStoppedEvents {
 		var stop func(this js.Value, args []js.Value) any
@@ -456,22 +461,51 @@ func (v *NativeView) SetAsTopLayer(on bool) {
 		}
 		v.SetListenerJSFunc(e+":$toplayer", stop)
 	}
+	isDialog := v.isDialog()
+	if isDialog {
+		var cancel func(this js.Value, args []js.Value) any
+		if on {
+			cancel = func(this js.Value, args []js.Value) any {
+				args[0].Call("preventDefault") // so the dialog doesn't close itself, leaving its view
+				return nil
+			}
+		}
+		v.SetListenerJSFunc("cancel:$toplayer", cancel)
+	}
 	if on {
-		v.JSCall("setAttribute", "popover", "manual")
+		if isDialog {
+			v.JSCall("setAttribute", topLayerModalAttribute, "")
+		} else {
+			v.JSCall("setAttribute", "popover", "manual")
+		}
 		v.SetJSStyle("position", "fixed")
 		return
 	}
 	if v.IsTopLayerShown() {
-		v.JSCall("hidePopover")
+		if isDialog {
+			v.JSCall("close")
+		} else {
+			v.JSCall("hidePopover")
+		}
 	}
 	v.JSCall("removeAttribute", "popover")
+	v.JSCall("removeAttribute", topLayerModalAttribute)
 	v.SetJSStyle("position", "absolute")
+}
+
+func (v *NativeView) isDialog() bool {
+	return v.Element.Get("tagName").String() == "DIALOG"
 }
 
 // ShowTopLayer shows v in the top layer if SetAsTopLayer is on, v is in the document, and it isn't shown already.
 // A popover is hidden every time it is added to the document, so this is done each time it is arranged.
 func (v *NativeView) ShowTopLayer() {
-	if v.JSCall("hasAttribute", "popover").Bool() && v.Element.Get("isConnected").Bool() && !v.IsTopLayerShown() {
+	if !v.Element.Get("isConnected").Bool() || v.IsTopLayerShown() {
+		return
+	}
+	if v.JSCall("hasAttribute", topLayerModalAttribute).Bool() {
+		v.JSCall("showModal")
+	} else if v.JSCall("hasAttribute", "popover").Bool() {
 		v.JSCall("showPopover")
 	}
 }
@@ -499,6 +533,9 @@ func (v *NativeView) SetOutsidePressHandler(handler func()) {
 
 // IsTopLayerShown is true if v is shown in the top layer, see SetAsTopLayer.
 func (v *NativeView) IsTopLayerShown() bool {
+	if v.isDialog() {
+		return v.JSCall("matches", ":modal").Bool()
+	}
 	return v.JSCall("matches", ":popover-open").Bool()
 }
 

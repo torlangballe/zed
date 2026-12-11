@@ -360,6 +360,8 @@ func Current() *Window {
 func (win *Window) AddStyle() {
 	styleStr := `
 	[popover] { inset: auto; margin: 0; border: none; padding: 0; overflow: visible; color: inherit; background-color: transparent; }
+	dialog[data-ztopmodal] { inset: auto; margin: 0; border: none; padding: 0; overflow: visible; color: inherit; background-color: transparent; max-width: none; max-height: none; }
+	dialog[data-ztopmodal]::backdrop { background-color: rgba(0, 0, 0, 0.5); }
 	.rounded:focus { outline: solid 3px rgb(147,180,248); outline-offset: -3px; }
 	.znofocus:focus { outline: none; }
 	input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; }
