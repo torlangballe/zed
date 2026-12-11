@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"syscall/js"
 
-	"github.com/torlangballe/zed/zui/zcontainer"
+	"github.com/torlangballe/zed/zui/zcustom"
 	"github.com/torlangballe/zed/zui/zimage"
 	"github.com/torlangballe/zed/zui/zstyle"
 	"github.com/torlangballe/zed/zui/zuiparts"
@@ -19,7 +19,7 @@ import (
 //  Created by Tor Langballe on /20/10/15.
 
 type XImageView struct {
-	zcontainer.StackView
+	zcustom.CustomView
 	SubPart       any // points to a MenuList if any
 	minSize       zgeo.Size
 	alignment     zgeo.Alignment
@@ -40,7 +40,7 @@ func XNew9Slice(name, imagePath string, size, capInset zgeo.Size) *XImageView {
 }
 
 func (v *XImageView) Init(view zview.View, name string, imagePath string, fitSize zgeo.Size) {
-	v.StackView.Init(view, false, name+"#type:img")
+	v.CustomView.Init(view, name+"#type:img")
 	v.minSize = fitSize
 	v.SetJSStyle("object-fit", "contain")
 	v.SetSearchable(false)
@@ -55,7 +55,7 @@ func (v *XImageView) Init(view zview.View, name string, imagePath string, fitSiz
 }
 
 func (v *XImageView) InitWith9Slice(view zview.View, name string, imagePath string, size, capInset zgeo.Size) {
-	v.StackView.Init(view, false, name)
+	v.CustomView.Init(view, name)
 	v.minSize = size
 	zstyle.SetStyleAs9Slice(&v.NativeView, imagePath, capInset)
 	v.SetCanTabFocus(false)

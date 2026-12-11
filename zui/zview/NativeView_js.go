@@ -497,11 +497,6 @@ func (v *NativeView) SetOutsidePressHandler(handler func()) {
 	})
 }
 
-// CanShowChildren is false if v's element can't show child elements, like an <img>, even if v is a container in Go.
-func (v *NativeView) CanShowChildren() bool {
-	return v.Element.Get("tagName").String() != "IMG"
-}
-
 // IsTopLayerShown is true if v is shown in the top layer, see SetAsTopLayer.
 func (v *NativeView) IsTopLayerShown() bool {
 	return v.JSCall("matches", ":popover-open").Bool()

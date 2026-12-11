@@ -56,6 +56,11 @@ type AdvancedAdder interface {
 	AddAdvanced(view zview.View, align zgeo.Alignment, marg zgeo.Rect, maxSize zgeo.Size, index int, free bool) *Cell
 }
 
+// ContainerGetter is a view that is or embeds a ContainerView, see ContainerView.Container.
+type ContainerGetter interface {
+	Container() *ContainerView
+}
+
 type ChildrenOwner interface {
 	GetChildren(includeCollapsed bool) []zview.View
 }
@@ -118,6 +123,11 @@ func CountChildren(v zview.View) int {
 		return 0
 	}
 	return ct.CountChildren()
+}
+
+// Container returns v, so the ContainerView in a StackView or other view embedding it can be gotten from a zview.View.
+func (v *ContainerView) Container() *ContainerView {
+	return v
 }
 
 func (v *ContainerView) GetChildren(includeCollapsed bool) (children []zview.View) {

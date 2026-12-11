@@ -877,7 +877,7 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 		}
 	}
 	topLeft := zgeo.Rect{Pos: pos}.Align(size, align|zgeo.Out, zgeo.SizeNull).Pos
-	marg := zgeo.Rect{Pos: topLeft.Minus(host.Native().AbsoluteRect().Pos).Minus(host.Margin().Pos)} // PopupView aligns in host's rect inside its margin
+	marg := zgeo.Rect{Pos: topLeft.Minus(host.AbsoluteRect().Pos).Minus(host.Margin().Pos)} // PopupView aligns in host's rect inside its margin
 	shadow := zstyle.DropShadowDefault()
 	shadow.Delta = zgeo.SizeBoth(1)
 	shadow.Blur = 2
@@ -904,21 +904,12 @@ func (ml *MenuList) popupScrolledTo(crumb string, shown func(row zview.View)) {
 	presented()
 }
 
-// popupHost is a container a menu can be popped up in, see zcontainer.ContainerView.PopupView.
-type popupHost interface {
-	zview.View
-	PopupView(view zview.View, align zgeo.Alignment, marg zgeo.Rect, relativeTo string) *zcontainer.Cell
-	RemoveChild(subView zview.View, callRemoveFuncs bool)
-	Margin() zgeo.Rect
-}
-
-// popupHostFor returns view if it is a popupHost, or its nearest parent that is. Containers whose element can't show
-// children, like XImageView's <img>, are skipped.
-func popupHostFor(view zview.View) popupHost {
+// popupHostFor returns the ContainerView of view, or of its nearest parent with one, to add a popup to.
+func popupHostFor(view zview.View) *zcontainer.ContainerView {
 	for nv := view.Native(); nv != nil; nv = nv.Parent() {
-		host, _ := nv.View.(popupHost)
-		if host != nil && nv.CanShowChildren() {
-			return host
+		cg, _ := nv.View.(zcontainer.ContainerGetter)
+		if cg != nil {
+			return cg.Container()
 		}
 	}
 	return nil

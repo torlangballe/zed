@@ -41,7 +41,6 @@ func (v *NativeView) DumpTree()                                              {}
 func (v *NativeView) SetAsTopLayer(on bool)                                  {}
 func (v *NativeView) ShowTopLayer()                                          {}
 func (v *NativeView) SetOutsidePressHandler(handler func())                  {}
-func (v *NativeView) CanShowChildren() bool                                  { return true }
 func (v *NativeView) IsTopLayerShown() bool                                  { return false }
 func (v *NativeView) SetFont(font *zgeo.Font)                                {}
 func (v *NativeView) Color() zgeo.Color                                      { return zgeo.Color{} }
